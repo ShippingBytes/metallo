@@ -1,0 +1,8 @@
+/bin/
+/dist/
+/result
+.direnv/
+*.qcow2
+*.iso
+/hack/e2e/state/
+coverage.out
