@@ -267,8 +267,14 @@ sits above the API later) · workflow DSL (profile action hooks first; GH-Action
 
 ## 10. Riskiest assumptions (attack first)
 
-1. **Redfish virtual media reliability** across real vendor firmware — Phase 0
-   spike exists to measure exactly this; iPXE fallback is the hedge.
+1. **Redfish virtual media reliability** across real vendor firmware — iPXE
+   fallback is the hedge. *Update 2026-07-18: full vmedia boot loop (insert →
+   one-shot Cd override → power on → OVMF boots inspection ISO → manifest →
+   poweroff) verified green in the sushy/QEMU lab with no fallback; real vendor
+   firmware still unmeasured. First quirks entry found: sushy rewrites OVMF
+   loader/nvram if `BootSourceOverrideMode` is PATCHed — we omit Mode. Ramdisk
+   lesson: guest crng may never init (DHCP hangs on getrandom); production
+   ramdisk needs virtio_rng/RDRAND-grade entropy before any key material.*
 2. **Unauthenticated ServiceRoot probe** works broadly enough for the zero-touch
    demo (some sites disable it) — fallback: credentialed probe sweep.
 3. **Postgres-as-queue at scale** — validate at 1k hosts with synthetic BMC sims
