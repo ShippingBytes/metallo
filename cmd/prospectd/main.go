@@ -29,7 +29,19 @@ var validModes = map[string]bool{
 }
 
 func main() {
-	if err := run(os.Args[1:], os.Stdout); err != nil {
+	args := os.Args[1:]
+
+	// Subcommand dispatch. Serve remains the default when no subcommand (or
+	// a leading flag) is given, preserving existing behavior.
+	if len(args) > 0 && args[0] == "scan" {
+		if err := runScan(args[1:], os.Stdout, os.Stderr); err != nil {
+			fmt.Fprintln(os.Stderr, "prospectd scan:", err)
+			os.Exit(1)
+		}
+		return
+	}
+
+	if err := run(args, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, "prospectd:", err)
 		os.Exit(1)
 	}
