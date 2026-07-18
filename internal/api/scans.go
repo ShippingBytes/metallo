@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 
@@ -74,16 +75,76 @@ type createScanRequest struct {
 	Credentials []createScanCredential `json:"credentials"`
 }
 
-// createScanHandler handles POST /api/v1/scans: validates the request,
-// creates the scan row, and — if a ScanRunner is wired — kicks off the scan
-// in the background, responding as soon as the row exists rather than
-// waiting for the scan to finish.
-func createScanHandler(cfg Config) http.HandlerFunc {
+// Scan-creation errors returned by StartScan so callers (the JSON handler
+// and the htmx UI form handler) can map them to the right HTTP status
+// without re-implementing the validation.
+var (
+	// ErrStoreNotWired is returned when no Store is configured.
+	ErrStoreNotWired = errors.New("store not wired")
+	// ErrNoTargets is returned when the request supplies no targets.
+	ErrNoTargets = errors.New("targets: at least one required")
+	// ErrRunnerNotWired is returned when no ScanRunner is configured.
+	ErrRunnerNotWired = errors.New("scanner not wired")
+)
+
+// StartScan is the single scan-creation code path shared by the JSON API and
+// the htmx UI: it validates, creates the scan row in status "running", and —
+// once the row exists — launches the ScanRunner in a detached goroutine that
+// outlives the request. It returns as soon as the row is created; callers
+// only differ in how they decode the request and render the created scan.
+func StartScan(ctx context.Context, cfg Config, targets []string, creds []Credential) (store.Scan, error) {
 	logger := cfg.Logger
 	if logger == nil {
 		logger = slog.Default()
 	}
 
+	if cfg.Store == nil {
+		return store.Scan{}, ErrStoreNotWired
+	}
+	if len(targets) == 0 {
+		return store.Scan{}, ErrNoTargets
+	}
+	if cfg.Runner == nil {
+		return store.Scan{}, ErrRunnerNotWired
+	}
+
+	scan, err := cfg.Store.CreateScan(ctx, targets)
+	if err != nil {
+		return store.Scan{}, fmt.Errorf("creating scan: %w", err)
+	}
+
+	runner := cfg.Runner
+	scanStore := cfg.Store
+	go func() {
+		// Detached from the request context: the scan must outlive the HTTP
+		// request that started it.
+		bg := context.Background()
+		if err := runner.Run(bg, scan.ID, targets, creds); err != nil {
+			logger.Error("scan run failed",
+				slog.String("scan_id", scan.ID.String()),
+				slog.String("error", err.Error()),
+			)
+			errMsg := err.Error()
+			if _, finishErr := scanStore.FinishScan(bg, store.FinishScanParams{
+				ID:     scan.ID,
+				Status: "failed",
+				Error:  &errMsg,
+			}); finishErr != nil {
+				logger.Error("recording scan failure failed",
+					slog.String("scan_id", scan.ID.String()),
+					slog.String("error", finishErr.Error()),
+				)
+			}
+		}
+	}()
+
+	return scan, nil
+}
+
+// createScanHandler handles POST /api/v1/scans: decodes the JSON request and
+// delegates to StartScan, responding as soon as the row exists rather than
+// waiting for the scan to finish.
+func createScanHandler(cfg Config) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if cfg.Store == nil {
 			writeError(w, http.StatusInternalServerError, "store not wired")
@@ -95,52 +156,32 @@ func createScanHandler(cfg Config) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "decoding request body: "+err.Error())
 			return
 		}
-		if len(req.Targets) == 0 {
-			writeError(w, http.StatusBadRequest, "targets: at least one required")
-			return
-		}
-
-		if cfg.Runner == nil {
-			writeError(w, http.StatusNotImplemented, "scanner not wired")
-			return
-		}
-
-		scan, err := cfg.Store.CreateScan(r.Context(), req.Targets)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "creating scan: "+err.Error())
-			return
-		}
 
 		creds := make([]Credential, 0, len(req.Credentials))
 		for _, c := range req.Credentials {
-			creds = append(creds, Credential{Username: c.Username, Password: c.Password})
+			creds = append(creds, Credential(c))
 		}
 
-		runner := cfg.Runner
-		scanStore := cfg.Store
-		go func() {
-			// Detached from the request context: the scan must outlive the
-			// HTTP request that started it.
-			ctx := context.Background()
-			if err := runner.Run(ctx, scan.ID, req.Targets, creds); err != nil {
-				logger.Error("scan run failed",
-					slog.String("scan_id", scan.ID.String()),
-					slog.String("error", err.Error()),
-				)
-				errMsg := err.Error()
-				if _, finishErr := scanStore.FinishScan(ctx, store.FinishScanParams{
-					ID:     scan.ID,
-					Status: "failed",
-					Error:  &errMsg,
-				}); finishErr != nil {
-					logger.Error("recording scan failure failed",
-						slog.String("scan_id", scan.ID.String()),
-						slog.String("error", finishErr.Error()),
-					)
-				}
-			}
-		}()
+		scan, err := StartScan(r.Context(), cfg, req.Targets, creds)
+		if err != nil {
+			writeError(w, statusForScanErr(err), err.Error())
+			return
+		}
 
 		writeJSON(w, http.StatusCreated, scan)
+	}
+}
+
+// statusForScanErr maps StartScan's sentinel errors to HTTP status codes.
+func statusForScanErr(err error) int {
+	switch {
+	case errors.Is(err, ErrNoTargets):
+		return http.StatusBadRequest
+	case errors.Is(err, ErrRunnerNotWired):
+		return http.StatusNotImplemented
+	case errors.Is(err, ErrStoreNotWired):
+		return http.StatusInternalServerError
+	default:
+		return http.StatusInternalServerError
 	}
 }

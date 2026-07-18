@@ -1,0 +1,26 @@
+{{define "hosts_table"}}<table>
+  <thead>
+    <tr>
+      <th>Endpoint</th><th>System</th><th>Vendor</th><th>Model</th>
+      <th>Serial</th><th>Power</th><th>Health</th><th>BMC FW</th><th>Last seen</th>
+    </tr>
+  </thead>
+  <tbody>
+    {{range .}}
+    <tr>
+      <td class="mono">{{.Endpoint}}</td>
+      <td class="mono">{{shortID .SystemID}}</td>
+      <td>{{deref .Vendor}}</td>
+      <td>{{deref .Model}}</td>
+      <td class="mono">{{deref .Serial}}</td>
+      <td>{{deref .PowerState}}</td>
+      <td>{{deref .Health}}</td>
+      <td class="mono">{{deref .BMCFirmware}}</td>
+      <td class="muted">{{reltime .LastSeen}}</td>
+    </tr>
+    {{else}}
+    <tr><td colspan="9" class="muted">No hosts yet — start a scan above.</td></tr>
+    {{end}}
+  </tbody>
+</table>
+<p class="count">{{len .}} host(s)</p>{{end}}

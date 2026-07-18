@@ -23,7 +23,7 @@ build:
 
 .PHONY: test
 test:
-	go test -race ./...
+	CGO_ENABLED=1 go test -race ./...
 
 .PHONY: lint
 lint:
@@ -45,6 +45,14 @@ licenses:
 
 .PHONY: verify
 verify: build test licenses
+
+# e2e runs the full discovery -> inventory -> API/UI loop against the virtual
+# rack (hack/e2e/e2e.sh). It self-provisions the lab + Postgres and tears
+# everything down on exit, so it must run inside the nix devShell for qemu,
+# sushy-emulator, and postgresql_16.
+.PHONY: e2e
+e2e:
+	nix develop --command hack/e2e/e2e.sh
 
 .PHONY: clean
 clean:

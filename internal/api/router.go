@@ -29,6 +29,12 @@ type Config struct {
 	// Runner executes POST /api/v1/scans in the background. If nil, that
 	// route responds 501 "scanner not wired".
 	Runner ScanRunner
+	// UI, when non-nil, is mounted at the root so the server-rendered htmx
+	// operator UI (internal/ui) is served alongside the JSON API. The
+	// specific API routes (/healthz, /version, /api/v1/...) are matched
+	// first; everything else falls through to this handler. Left nil (e.g.
+	// in agent mode or tests), unmatched routes 404 as before.
+	UI http.Handler
 }
 
 // Router builds the top-level chi.Router for prospectd. cmd/prospectd
@@ -55,6 +61,13 @@ func Router(cfg Config) http.Handler {
 		r.Get("/scans/{id}", getScanHandler(cfg))
 		r.Post("/scans", createScanHandler(cfg))
 	})
+
+	if cfg.UI != nil {
+		// Mount at "/" so the UI owns every path not claimed by a more
+		// specific route above. chi matches static segments before this
+		// wildcard, so the API surface keeps priority.
+		r.Mount("/", cfg.UI)
+	}
 
 	return r
 }

@@ -1,8 +1,7 @@
-run:
-  timeout: 5m
+version: "2"
 
 linters:
-  disable-all: true
+  default: none
   enable:
     - govet
     - staticcheck
@@ -10,13 +9,12 @@ linters:
     - revive
     - ineffassign
     - unused
+  settings:
+    revive:
+      rules:
+        - name: exported
+
+formatters:
+  enable:
     - gofmt
     - goimports
-
-linters-settings:
-  revive:
-    rules:
-      - name: exported
-
-issues:
-  exclude-use-default: true

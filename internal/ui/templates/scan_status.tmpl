@@ -1,0 +1,5 @@
+{{define "scan_status"}}{{if .}}<div class="scan-line"{{if not .FinishedAt}} hx-get="/partials/scans/{{.ID}}" hx-trigger="every 2s" hx-swap="outerHTML"{{end}}>
+  scan <span class="mono">{{shortID .ID.String}}</span>
+  <span class="pill {{.Status}}">{{.Status}}</span>
+  {{if .FinishedAt}}— {{.FoundEndpoints}} endpoint(s), {{.FoundSystems}} system(s){{if .Error}} <span class="err">{{deref .Error}}</span>{{end}}{{end}}
+</div>{{else}}<div class="scan-line muted">no scan started yet</div>{{end}}{{end}}

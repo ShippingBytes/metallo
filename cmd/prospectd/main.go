@@ -12,14 +12,49 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
 	"github.com/gianarb/prospect/internal/api"
+	"github.com/gianarb/prospect/internal/discovery"
+	"github.com/gianarb/prospect/internal/inventory"
+	"github.com/gianarb/prospect/internal/store"
+	"github.com/gianarb/prospect/internal/ui"
 	"github.com/gianarb/prospect/internal/version"
 )
+
+// modeNeedsStore reports whether a mode runs the control plane and therefore
+// needs Postgres, the inventory service, and the operator UI. Agent mode
+// talks to BMCs and the server, not the database.
+func modeNeedsStore(mode string) bool {
+	return mode == "server" || mode == "all"
+}
+
+// envOr returns the value of environment variable key, or def if unset.
+func envOr(key, def string) string {
+	if v, ok := os.LookupEnv(key); ok {
+		return v
+	}
+	return def
+}
+
+// redactDSN strips any password from a Postgres URL so it is safe to log or
+// include in an error message (docs/02-architecture.md §6: never log secrets).
+func redactDSN(dsn string) string {
+	u, err := url.Parse(dsn)
+	if err != nil {
+		return "<unparseable dsn>"
+	}
+	if u.User != nil {
+		if _, hasPW := u.User.Password(); hasPW {
+			u.User = url.UserPassword(u.User.Username(), "xxxxx")
+		}
+	}
+	return u.Redacted()
+}
 
 // validModes are the accepted values for --mode.
 var validModes = map[string]bool{
@@ -52,6 +87,9 @@ func run(args []string, stdout *os.File) error {
 	mode := fs.String("mode", "all", "operating mode: server|agent|all")
 	listen := fs.String("listen", ":8420", "HTTP listen address")
 	logLevel := fs.String("log-level", "info", "log level: debug|info|warn|error")
+	dbURL := fs.String("db-url", envOr("PROSPECT_DB_URL", store.DefaultDSN),
+		"Postgres connection URL (env PROSPECT_DB_URL)")
+	scanTimeout := fs.Duration("scan-timeout", discovery.DefaultTimeout, "per-probe scan timeout")
 
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -78,12 +116,34 @@ func run(args []string, stdout *os.File) error {
 		slog.String("commit", version.Commit),
 	)
 
-	handler := api.Router(api.Config{
+	cfg := api.Config{
 		Mode:    *mode,
 		Version: version.Version,
 		Commit:  version.Commit,
 		Logger:  logger,
-	})
+	}
+
+	// Server/all mode owns the control-plane state: connect to Postgres
+	// (fail fast if unreachable), build the inventory service and the
+	// discovery-backed scan runner, and mount the operator UI.
+	if modeNeedsStore(*mode) {
+		startupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		st, err := store.New(startupCtx, *dbURL)
+		cancel()
+		if err != nil {
+			return fmt.Errorf("connecting to Postgres at %s: %w (start one with hack/dev/postgres.sh start, or set --db-url/PROSPECT_DB_URL)",
+				redactDSN(*dbURL), err)
+		}
+		defer st.Close()
+		logger.Info("connected to database", slog.String("dsn", redactDSN(*dbURL)))
+
+		inv := inventory.New(st)
+		cfg.Store = st
+		cfg.Runner = &scanRunner{inv: inv, logger: logger, timeout: *scanTimeout}
+		cfg.UI = ui.Handler(cfg)
+	}
+
+	handler := api.Router(cfg)
 
 	srv := &http.Server{
 		Addr:              *listen,

@@ -1,0 +1,27 @@
+{{define "content"}}
+<section class="scan">
+  <h2>Start scan</h2>
+  <form hx-post="/ui/scans" hx-target="#scan-status" hx-swap="innerHTML">
+    <label>Targets (CIDR or host[:port], one per line)
+      <textarea name="targets" rows="3" placeholder="127.0.0.1:8000">{{.DefaultTarget}}</textarea>
+    </label>
+    <div class="creds">
+      <label>Username
+        <input name="username" autocomplete="off" value="{{.DefaultUsername}}">
+      </label>
+      <label>Password
+        <input name="password" type="password" autocomplete="off">
+      </label>
+    </div>
+    <button type="submit">Start scan</button>
+  </form>
+  <div id="scan-status">{{template "scan_status" .Scan}}</div>
+</section>
+
+<section class="hosts">
+  <h2>Hosts</h2>
+  <div id="hosts-table" hx-get="/partials/hosts" hx-trigger="every 3s" hx-swap="innerHTML">
+    {{template "hosts_table" .Hosts}}
+  </div>
+</section>
+{{end}}
