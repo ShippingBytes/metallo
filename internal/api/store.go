@@ -18,6 +18,17 @@ type Store interface {
 	FinishScan(ctx context.Context, p store.FinishScanParams) (store.Scan, error)
 	GetScan(ctx context.Context, id uuid.UUID) (store.Scan, error)
 	ListScans(ctx context.Context) ([]store.Scan, error)
+
+	// Inspection ingestion (docs/notes/inspection-contract.md) plus
+	// UpsertHost (already needed by scan recording) together make Store the
+	// exact superset internal/inventory.New requires, so handlers can build
+	// an inventory.Service directly over cfg.Store — no separate Config
+	// field or extra wiring required.
+	UpsertHost(ctx context.Context, p store.UpsertHostParams) (store.Host, error)
+	FindHostBySystemID(ctx context.Context, systemID string) (store.Host, error)
+	InsertSnapshot(ctx context.Context, p store.InsertSnapshotParams) (store.Snapshot, error)
+	UpdateHostFacts(ctx context.Context, p store.UpdateHostFactsParams) (store.Host, error)
+	ListSnapshotsByHost(ctx context.Context, hostID uuid.UUID) ([]store.Snapshot, error)
 }
 
 // Credential is a BMC credential candidate submitted with a scan request.

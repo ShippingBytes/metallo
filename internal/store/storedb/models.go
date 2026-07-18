@@ -8,6 +8,14 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type HardwareSnapshot struct {
+	ID            pgtype.UUID        `json:"id"`
+	HostID        pgtype.UUID        `json:"host_id"`
+	TakenAt       pgtype.Timestamptz `json:"taken_at"`
+	SchemaVersion int32              `json:"schema_version"`
+	Manifest      []byte             `json:"manifest"`
+}
+
 type Host struct {
 	ID             pgtype.UUID        `json:"id"`
 	Endpoint       string             `json:"endpoint"`
@@ -23,6 +31,14 @@ type Host struct {
 	FirstSeen      pgtype.Timestamptz `json:"first_seen"`
 	LastSeen       pgtype.Timestamptz `json:"last_seen"`
 	Raw            []byte             `json:"raw"`
+	CpuArch        *string            `json:"cpu_arch"`
+	CpuModel       *string            `json:"cpu_model"`
+	CpuCores       *int32             `json:"cpu_cores"`
+	MemoryBytes    *int64             `json:"memory_bytes"`
+	DiskCount      *int32             `json:"disk_count"`
+	NicCount       *int32             `json:"nic_count"`
+	GpuCount       *int32             `json:"gpu_count"`
+	InspectedAt    pgtype.Timestamptz `json:"inspected_at"`
 }
 
 type Scan struct {

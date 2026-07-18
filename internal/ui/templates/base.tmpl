@@ -1,4 +1,4 @@
-{{define "base"}}<!doctype html>
+{{define "head"}}<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -41,11 +41,22 @@
   .pill.running { background: #fff3cd; color: #8a6d00; }
   .pill.completed { background: #d7f5df; color: #1e7a3b; }
   .pill.failed { background: #fadbd8; color: #c0392b; }
+  .pill.discovered { background: #e5e8ee; color: #55606f; }
+  .pill.inspected { background: #dbe6fd; color: #1c4ed8; }
+  .pill.available { background: #d7f5df; color: #1e7a3b; }
+  a { color: #2f6df0; }
+  .back-link { display: inline-block; margin-bottom: 1rem; font-size: .85rem; }
+  dl.factlist { display: grid; grid-template-columns: max-content 1fr; gap: .35rem 1rem; margin: 0; font-size: .88rem; }
+  dl.factlist dt { color: #7a8494; }
+  dl.factlist dd { margin: 0; }
+  pre.manifest { background: #f1f3f6; border: 1px solid #e2e5ea; border-radius: 6px;
+                 padding: .75rem 1rem; font-size: .78rem; overflow-x: auto; }
   @media (prefers-color-scheme: dark) {
     body { color: #e6e8ec; background: #10141b; }
     section { background: #182029; border-color: #26313d; }
     textarea, input { background: #0e1319; border-color: #303b47; color: #e6e8ec; }
     th, td { border-color: #232d38; }
+    pre.manifest { background: #0e1319; border-color: #303b47; }
   }
 </style>
 </head>
@@ -54,6 +65,12 @@
   <h1>Prospect</h1>
   <p>discovery-first bare-metal provisioning control plane · v0</p>
 </header>
-<main>{{template "content" .}}</main>
+{{end}}
+
+{{define "base"}}{{template "head" .}}<main>{{template "content" .}}</main>
+</body>
+</html>{{end}}
+
+{{define "host_page"}}{{template "head" .}}<main>{{template "host_detail_content" .}}</main>
 </body>
 </html>{{end}}

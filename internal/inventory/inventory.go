@@ -3,7 +3,9 @@ package inventory
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -15,6 +17,9 @@ import (
 type hostStore interface {
 	UpsertHost(ctx context.Context, p store.UpsertHostParams) (store.Host, error)
 	FinishScan(ctx context.Context, p store.FinishScanParams) (store.Scan, error)
+	FindHostBySystemID(ctx context.Context, systemID string) (store.Host, error)
+	InsertSnapshot(ctx context.Context, p store.InsertSnapshotParams) (store.Snapshot, error)
+	UpdateHostFacts(ctx context.Context, p store.UpdateHostFactsParams) (store.Host, error)
 }
 
 // Service is the thin layer over store that turns a scan's raw findings
@@ -119,4 +124,155 @@ func strPtr(s string) *string {
 		return nil
 	}
 	return &s
+}
+
+// --- Phase 2 inspection: manifest ingestion ---
+//
+// Manifest is the neutral, JSON-tagged shape of the ramdisk agent's
+// inspection payload — the binding contract in
+// docs/notes/inspection-contract.md. Field naming and nesting match that
+// document exactly; changes to either must happen together.
+
+// SupportedSchemaVersion is the only manifest schema_version this build
+// accepts. A mismatch is a 400 at the API layer, not a store/inventory
+// concern (docs/notes/inspection-contract.md: "400 malformed / wrong
+// schema_version").
+const SupportedSchemaVersion = 1
+
+// Manifest is the top-level inspection payload POSTed to
+// /api/v1/inspections.
+type Manifest struct {
+	SchemaVersion int       `json:"schema_version"`
+	SystemUUID    string    `json:"system_uuid"`
+	CollectedAt   time.Time `json:"collected_at"`
+	Facts         Facts     `json:"facts"`
+}
+
+// Facts is the full set of hardware facts collected by the ramdisk agent.
+type Facts struct {
+	System  SystemFacts `json:"system"`
+	CPU     CPUFacts    `json:"cpu"`
+	Memory  MemoryFacts `json:"memory"`
+	Disks   []DiskFacts `json:"disks"`
+	NICs    []NICFacts  `json:"nics"`
+	PCIGPUs []GPUFacts  `json:"pci_gpus,omitempty"`
+}
+
+// SystemFacts mirrors DMTF/Redfish system identity terms
+// (docs/04-build-vs-reuse.md §3).
+type SystemFacts struct {
+	Manufacturer string `json:"manufacturer"`
+	Product      string `json:"product"`
+	Serial       string `json:"serial"`
+}
+
+// CPUFacts describes the host's processor(s).
+type CPUFacts struct {
+	Arch    string `json:"arch"`
+	Model   string `json:"model"`
+	Sockets int    `json:"sockets"`
+	Cores   int    `json:"cores"`
+	Threads int    `json:"threads"`
+}
+
+// MemoryFacts describes installed RAM.
+type MemoryFacts struct {
+	TotalBytes int64 `json:"total_bytes"`
+}
+
+// DiskFacts describes one block device. SMARTOK is nil when SMART is
+// unavailable (e.g. virtio), never false-by-default.
+type DiskFacts struct {
+	Name       string `json:"name"`
+	Model      string `json:"model"`
+	Serial     string `json:"serial"`
+	SizeBytes  int64  `json:"size_bytes"`
+	Rotational bool   `json:"rotational"`
+	SMARTOK    *bool  `json:"smart_ok"`
+}
+
+// NICFacts describes one network interface. LLDP is omitted entirely when
+// no neighbor was heard, per the contract.
+type NICFacts struct {
+	Name string     `json:"name"`
+	MAC  string     `json:"mac"`
+	LLDP *LLDPFacts `json:"lldp,omitempty"`
+}
+
+// LLDPFacts is the LLDP neighbor heard on a NIC — rack/switch-port truth.
+type LLDPFacts struct {
+	Chassis string `json:"chassis"`
+	Port    string `json:"port"`
+}
+
+// GPUFacts describes one PCI GPU device.
+type GPUFacts struct {
+	VendorID    string `json:"vendor_id"`
+	DeviceID    string `json:"device_id"`
+	Description string `json:"description"`
+}
+
+// ErrUnknownSystem is returned by RecordInspection when the manifest's
+// system_uuid matches no known host (docs/notes/inspection-contract.md:
+// "404 unknown system_uuid — manifest from a host we've never discovered;
+// not stored").
+var ErrUnknownSystem = errors.New("inventory: unknown system_uuid")
+
+// RecordInspection implements the write path of
+// docs/notes/inspection-contract.md: match the manifest's system_uuid
+// (case-insensitively) against a known host, store the manifest as a new
+// versioned hardware_snapshots row, denormalize the summary facts onto the
+// host row, and transition host state to "inspected" — from any prior
+// state, since re-inspection is allowed and must not be blocked by e.g. an
+// `available` or `provisioned` host being re-run through the ramdisk.
+// last_seen is left untouched; only discovery updates it.
+//
+// Returns ErrUnknownSystem (wrap-checkable via errors.Is) when no host's
+// system_id matches, so callers (internal/api) can map it to 404 without
+// inspecting the error string.
+func (s *Service) RecordInspection(ctx context.Context, m Manifest) (store.Snapshot, error) {
+	host, err := s.store.FindHostBySystemID(ctx, m.SystemUUID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return store.Snapshot{}, ErrUnknownSystem
+		}
+		return store.Snapshot{}, fmt.Errorf("finding host by system_uuid %q: %w", m.SystemUUID, err)
+	}
+
+	manifestJSON, err := json.Marshal(m)
+	if err != nil {
+		return store.Snapshot{}, fmt.Errorf("marshaling manifest: %w", err)
+	}
+
+	snap, err := s.store.InsertSnapshot(ctx, store.InsertSnapshotParams{
+		HostID:        host.ID,
+		SchemaVersion: m.SchemaVersion,
+		Manifest:      manifestJSON,
+	})
+	if err != nil {
+		return store.Snapshot{}, fmt.Errorf("inserting snapshot for host %s: %w", host.ID, err)
+	}
+
+	cpuArch := strPtr(m.Facts.CPU.Arch)
+	cpuModel := strPtr(m.Facts.CPU.Model)
+	cpuCores := m.Facts.CPU.Cores
+	memBytes := m.Facts.Memory.TotalBytes
+	diskCount := len(m.Facts.Disks)
+	nicCount := len(m.Facts.NICs)
+	gpuCount := len(m.Facts.PCIGPUs)
+
+	if _, err := s.store.UpdateHostFacts(ctx, store.UpdateHostFactsParams{
+		ID:          host.ID,
+		CPUArch:     cpuArch,
+		CPUModel:    cpuModel,
+		CPUCores:    &cpuCores,
+		MemoryBytes: &memBytes,
+		DiskCount:   &diskCount,
+		NICCount:    &nicCount,
+		GPUCount:    &gpuCount,
+	}); err != nil {
+		return store.Snapshot{}, fmt.Errorf("denormalizing facts onto host %s: %w", host.ID, err)
+	}
+
+	return snap, nil
 }

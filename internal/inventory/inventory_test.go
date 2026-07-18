@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -17,6 +19,17 @@ type fakeHostStore struct {
 	upserted []store.UpsertHostParams
 	finished []store.FinishScanParams
 	err      error
+
+	// hosts, keyed by lower(system_id), backs FindHostBySystemID.
+	hosts map[string]store.Host
+	// snapshots inserted via InsertSnapshot, in call order.
+	snapshots []store.InsertSnapshotParams
+	// factsUpdates records every UpdateHostFacts call, in call order.
+	factsUpdates []store.UpdateHostFactsParams
+
+	findHostErr       error
+	insertSnapshotErr error
+	updateFactsErr    error
 }
 
 func (f *fakeHostStore) UpsertHost(ctx context.Context, p store.UpsertHostParams) (store.Host, error) {
@@ -30,6 +43,63 @@ func (f *fakeHostStore) UpsertHost(ctx context.Context, p store.UpsertHostParams
 func (f *fakeHostStore) FinishScan(ctx context.Context, p store.FinishScanParams) (store.Scan, error) {
 	f.finished = append(f.finished, p)
 	return store.Scan{ID: p.ID, Status: p.Status}, nil
+}
+
+func (f *fakeHostStore) FindHostBySystemID(ctx context.Context, systemID string) (store.Host, error) {
+	if f.findHostErr != nil {
+		return store.Host{}, f.findHostErr
+	}
+	h, ok := f.hosts[strings.ToLower(systemID)]
+	if !ok {
+		return store.Host{}, store.ErrNotFound
+	}
+	return h, nil
+}
+
+func (f *fakeHostStore) InsertSnapshot(ctx context.Context, p store.InsertSnapshotParams) (store.Snapshot, error) {
+	if f.insertSnapshotErr != nil {
+		return store.Snapshot{}, f.insertSnapshotErr
+	}
+	f.snapshots = append(f.snapshots, p)
+	return store.Snapshot{
+		ID:            uuid.New(),
+		HostID:        p.HostID,
+		TakenAt:       time.Now(),
+		SchemaVersion: p.SchemaVersion,
+		Manifest:      p.Manifest,
+	}, nil
+}
+
+func (f *fakeHostStore) UpdateHostFacts(ctx context.Context, p store.UpdateHostFactsParams) (store.Host, error) {
+	if f.updateFactsErr != nil {
+		return store.Host{}, f.updateFactsErr
+	}
+	f.factsUpdates = append(f.factsUpdates, p)
+	h := f.hosts[hostKeyByID(f.hosts, p.ID)]
+	h.State = "inspected"
+	h.CPUArch = p.CPUArch
+	h.CPUModel = p.CPUModel
+	h.CPUCores = p.CPUCores
+	h.MemoryBytes = p.MemoryBytes
+	h.DiskCount = p.DiskCount
+	h.NICCount = p.NICCount
+	h.GPUCount = p.GPUCount
+	now := time.Now()
+	h.InspectedAt = &now
+	f.hosts[strings.ToLower(h.SystemID)] = h
+	return h, nil
+}
+
+// hostKeyByID finds the map key for a host by its ID — the fake store keys
+// hosts by lower(system_id), not ID, so UpdateHostFacts (which is only given
+// an ID) needs a reverse lookup.
+func hostKeyByID(hosts map[string]store.Host, id uuid.UUID) string {
+	for k, h := range hosts {
+		if h.ID == id {
+			return k
+		}
+	}
+	return ""
 }
 
 func TestRecordScanResults(t *testing.T) {
@@ -112,5 +182,153 @@ func TestStrPtr(t *testing.T) {
 	}
 	if got := strPtr("x"); got == nil || *got != "x" {
 		t.Fatalf("strPtr(\"x\") = %v", got)
+	}
+}
+
+// --- RecordInspection ---
+
+func testManifest(systemUUID string) Manifest {
+	return Manifest{
+		SchemaVersion: SupportedSchemaVersion,
+		SystemUUID:    systemUUID,
+		CollectedAt:   time.Date(2026, 7, 17, 12, 0, 0, 0, time.UTC),
+		Facts: Facts{
+			System: SystemFacts{Manufacturer: "QEMU", Product: "Standard PC", Serial: "abc123"},
+			CPU:    CPUFacts{Arch: "x86_64", Model: "QEMU Virtual CPU", Sockets: 1, Cores: 4, Threads: 8},
+			Memory: MemoryFacts{TotalBytes: 17179869184},
+			Disks: []DiskFacts{
+				{Name: "vda", Model: "QEMU HARDDISK", SizeBytes: 21474836480, Rotational: false},
+			},
+			NICs: []NICFacts{
+				{Name: "eth0", MAC: "52:54:00:12:34:56", LLDP: &LLDPFacts{Chassis: "sw1", Port: "1/1"}},
+				{Name: "eth1", MAC: "52:54:00:12:34:57"},
+			},
+		},
+	}
+}
+
+func TestRecordInspectionUnknownSystem(t *testing.T) {
+	fs := &fakeHostStore{hosts: map[string]store.Host{}}
+	svc := New(fs)
+
+	_, err := svc.RecordInspection(context.Background(), testManifest("deadbeef-0000-0000-0000-000000000000"))
+	if !errors.Is(err, ErrUnknownSystem) {
+		t.Fatalf("err = %v, want ErrUnknownSystem", err)
+	}
+	if len(fs.snapshots) != 0 {
+		t.Fatalf("snapshot stored for unknown system: %+v", fs.snapshots)
+	}
+	if len(fs.factsUpdates) != 0 {
+		t.Fatalf("facts updated for unknown system: %+v", fs.factsUpdates)
+	}
+}
+
+func TestRecordInspectionMatchesCaseInsensitively(t *testing.T) {
+	hostID := uuid.New()
+	systemID := "AAAA-BBBB-CCCC"
+	fs := &fakeHostStore{hosts: map[string]store.Host{
+		strings.ToLower(systemID): {ID: hostID, SystemID: systemID, State: "discovered"},
+	}}
+	svc := New(fs)
+
+	m := testManifest(strings.ToLower(systemID)) // manifest always lowercase per contract
+	snap, err := svc.RecordInspection(context.Background(), m)
+	if err != nil {
+		t.Fatalf("RecordInspection: %v", err)
+	}
+	if snap.HostID != hostID {
+		t.Fatalf("snapshot host_id = %s, want %s", snap.HostID, hostID)
+	}
+	if snap.SchemaVersion != SupportedSchemaVersion {
+		t.Fatalf("snapshot schema_version = %d, want %d", snap.SchemaVersion, SupportedSchemaVersion)
+	}
+
+	if len(fs.snapshots) != 1 {
+		t.Fatalf("snapshots stored = %d, want 1", len(fs.snapshots))
+	}
+	if fs.snapshots[0].HostID != hostID {
+		t.Fatalf("stored snapshot host_id = %s, want %s", fs.snapshots[0].HostID, hostID)
+	}
+	// The manifest we stored must round-trip the exact facts (spot-check nested fields).
+	var stored Manifest
+	if err := json.Unmarshal(fs.snapshots[0].Manifest, &stored); err != nil {
+		t.Fatalf("unmarshaling stored manifest: %v", err)
+	}
+	if stored.Facts.CPU.Model != "QEMU Virtual CPU" || len(stored.Facts.NICs) != 2 {
+		t.Fatalf("stored manifest facts mismatch: %+v", stored.Facts)
+	}
+
+	if len(fs.factsUpdates) != 1 {
+		t.Fatalf("facts updates = %d, want 1", len(fs.factsUpdates))
+	}
+	fu := fs.factsUpdates[0]
+	if fu.ID != hostID {
+		t.Fatalf("UpdateHostFacts id = %s, want %s", fu.ID, hostID)
+	}
+	if fu.CPUArch == nil || *fu.CPUArch != "x86_64" {
+		t.Fatalf("CPUArch = %v, want x86_64", fu.CPUArch)
+	}
+	if fu.CPUCores == nil || *fu.CPUCores != 4 {
+		t.Fatalf("CPUCores = %v, want 4", fu.CPUCores)
+	}
+	if fu.MemoryBytes == nil || *fu.MemoryBytes != 17179869184 {
+		t.Fatalf("MemoryBytes = %v, want 17179869184", fu.MemoryBytes)
+	}
+	if fu.DiskCount == nil || *fu.DiskCount != 1 {
+		t.Fatalf("DiskCount = %v, want 1", fu.DiskCount)
+	}
+	if fu.NICCount == nil || *fu.NICCount != 2 {
+		t.Fatalf("NICCount = %v, want 2", fu.NICCount)
+	}
+	if fu.GPUCount == nil || *fu.GPUCount != 0 {
+		t.Fatalf("GPUCount = %v, want 0", fu.GPUCount)
+	}
+
+	got := fs.hosts[strings.ToLower(systemID)]
+	if got.State != "inspected" {
+		t.Fatalf("host state = %q, want inspected", got.State)
+	}
+	if got.InspectedAt == nil {
+		t.Fatal("InspectedAt not set after RecordInspection")
+	}
+}
+
+func TestRecordInspectionReInspectionFromAnyState(t *testing.T) {
+	hostID := uuid.New()
+	systemID := "reinspect-me"
+	fs := &fakeHostStore{hosts: map[string]store.Host{
+		strings.ToLower(systemID): {ID: hostID, SystemID: systemID, State: "provisioned"},
+	}}
+	svc := New(fs)
+
+	if _, err := svc.RecordInspection(context.Background(), testManifest(systemID)); err != nil {
+		t.Fatalf("RecordInspection (1st): %v", err)
+	}
+	// A second inspection must succeed too — re-inspection is allowed from
+	// any state, not just "discovered".
+	if _, err := svc.RecordInspection(context.Background(), testManifest(systemID)); err != nil {
+		t.Fatalf("RecordInspection (2nd, re-inspection): %v", err)
+	}
+
+	if len(fs.snapshots) != 2 {
+		t.Fatalf("snapshots stored = %d, want 2 (one per inspection, versioned)", len(fs.snapshots))
+	}
+	got := fs.hosts[strings.ToLower(systemID)]
+	if got.State != "inspected" {
+		t.Fatalf("host state after re-inspection = %q, want inspected", got.State)
+	}
+}
+
+func TestRecordInspectionStoreErrorPropagates(t *testing.T) {
+	hostID := uuid.New()
+	systemID := "err-host"
+	fs := &fakeHostStore{
+		hosts:             map[string]store.Host{strings.ToLower(systemID): {ID: hostID, SystemID: systemID}},
+		insertSnapshotErr: errors.New("db down"),
+	}
+	svc := New(fs)
+
+	if _, err := svc.RecordInspection(context.Background(), testManifest(systemID)); err == nil {
+		t.Fatal("expected error from InsertSnapshot failure, got nil")
 	}
 }

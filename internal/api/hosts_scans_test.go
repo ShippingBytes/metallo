@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -18,20 +19,95 @@ import (
 
 // fakeStore is an in-memory Store for handler tests — no Postgres needed.
 type fakeStore struct {
-	mu    sync.Mutex
-	hosts map[uuid.UUID]store.Host
-	scans map[uuid.UUID]store.Scan
+	mu        sync.Mutex
+	hosts     map[uuid.UUID]store.Host
+	scans     map[uuid.UUID]store.Scan
+	snapshots map[uuid.UUID][]store.Snapshot // by host ID
 
 	listHostsErr error
 	getHostErr   error
 	createScanFn func(targets []string) (store.Scan, error)
+
+	findHostBySystemIDErr error
+	insertSnapshotErr     error
+	updateHostFactsErr    error
 }
 
 func newFakeStore() *fakeStore {
 	return &fakeStore{
-		hosts: map[uuid.UUID]store.Host{},
-		scans: map[uuid.UUID]store.Scan{},
+		hosts:     map[uuid.UUID]store.Host{},
+		scans:     map[uuid.UUID]store.Scan{},
+		snapshots: map[uuid.UUID][]store.Snapshot{},
 	}
+}
+
+func (f *fakeStore) UpsertHost(ctx context.Context, p store.UpsertHostParams) (store.Host, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	h := store.Host{ID: uuid.New(), Endpoint: p.Endpoint, SystemID: p.SystemID, State: "discovered"}
+	f.hosts[h.ID] = h
+	return h, nil
+}
+
+func (f *fakeStore) FindHostBySystemID(ctx context.Context, systemID string) (store.Host, error) {
+	if f.findHostBySystemIDErr != nil {
+		return store.Host{}, f.findHostBySystemIDErr
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, h := range f.hosts {
+		if strings.EqualFold(h.SystemID, systemID) {
+			return h, nil
+		}
+	}
+	return store.Host{}, store.ErrNotFound
+}
+
+func (f *fakeStore) InsertSnapshot(ctx context.Context, p store.InsertSnapshotParams) (store.Snapshot, error) {
+	if f.insertSnapshotErr != nil {
+		return store.Snapshot{}, f.insertSnapshotErr
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	snap := store.Snapshot{
+		ID:            uuid.New(),
+		HostID:        p.HostID,
+		TakenAt:       time.Now(),
+		SchemaVersion: p.SchemaVersion,
+		Manifest:      p.Manifest,
+	}
+	f.snapshots[p.HostID] = append([]store.Snapshot{snap}, f.snapshots[p.HostID]...) // newest first
+	return snap, nil
+}
+
+func (f *fakeStore) UpdateHostFacts(ctx context.Context, p store.UpdateHostFactsParams) (store.Host, error) {
+	if f.updateHostFactsErr != nil {
+		return store.Host{}, f.updateHostFactsErr
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	h, ok := f.hosts[p.ID]
+	if !ok {
+		return store.Host{}, store.ErrNotFound
+	}
+	h.State = "inspected"
+	h.CPUArch = p.CPUArch
+	h.CPUModel = p.CPUModel
+	h.CPUCores = p.CPUCores
+	h.MemoryBytes = p.MemoryBytes
+	h.DiskCount = p.DiskCount
+	h.NICCount = p.NICCount
+	h.GPUCount = p.GPUCount
+	now := time.Now()
+	h.InspectedAt = &now
+	f.hosts[p.ID] = h
+	return h, nil
+}
+
+func (f *fakeStore) ListSnapshotsByHost(ctx context.Context, hostID uuid.UUID) ([]store.Snapshot, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]store.Snapshot(nil), f.snapshots[hostID]...), nil
 }
 
 func (f *fakeStore) ListHosts(ctx context.Context) ([]store.Host, error) {

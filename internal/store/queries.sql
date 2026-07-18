@@ -50,3 +50,37 @@ SELECT * FROM scans WHERE id = @id;
 
 -- name: ListScans :many
 SELECT * FROM scans ORDER BY started_at DESC;
+
+-- name: FindHostBySystemID :one
+-- Case-insensitive match against hosts.system_id, per
+-- docs/notes/inspection-contract.md ("Server matches lower(system_uuid)
+-- against lower(hosts.system_id)").
+SELECT * FROM hosts WHERE lower(system_id) = lower(@system_id);
+
+-- name: UpdateHostFacts :one
+-- Denormalizes inspection summary facts onto the host row and flips state to
+-- 'inspected' (from any prior state — re-inspection is allowed). last_seen is
+-- intentionally untouched: that's discovery's signal, not inspection's.
+UPDATE hosts SET
+    cpu_arch     = @cpu_arch,
+    cpu_model    = @cpu_model,
+    cpu_cores    = @cpu_cores,
+    memory_bytes = @memory_bytes,
+    disk_count   = @disk_count,
+    nic_count    = @nic_count,
+    gpu_count    = @gpu_count,
+    state        = 'inspected',
+    inspected_at = now()
+WHERE id = @id
+RETURNING *;
+
+-- name: InsertSnapshot :one
+INSERT INTO hardware_snapshots (host_id, schema_version, manifest)
+VALUES (@host_id, @schema_version, @manifest)
+RETURNING *;
+
+-- name: ListSnapshotsByHost :many
+SELECT * FROM hardware_snapshots WHERE host_id = @host_id ORDER BY taken_at DESC;
+
+-- name: GetLatestSnapshot :one
+SELECT * FROM hardware_snapshots WHERE host_id = @host_id ORDER BY taken_at DESC LIMIT 1;

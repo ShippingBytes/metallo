@@ -148,6 +148,165 @@ func TestIntegrationStoreLifecycle(t *testing.T) {
 	if len(scans) == 0 {
 		t.Fatal("ListScans returned no rows")
 	}
+
+	// --- Phase 2 inspection: snapshots + summary facts + case-insensitive
+	// system_id lookup (docs/notes/inspection-contract.md) ---
+
+	inspectHost, err := st.UpsertHost(ctx, UpsertHostParams{
+		Endpoint: "https://10.0.0.9",
+		SystemID: "Mixed-Case-System-ID",
+	})
+	if err != nil {
+		t.Fatalf("UpsertHost (inspection host): %v", err)
+	}
+	if inspectHost.State != "discovered" {
+		t.Fatalf("inspection host state = %q, want discovered", inspectHost.State)
+	}
+	if inspectHost.InspectedAt != nil {
+		t.Fatalf("InspectedAt should be nil before any inspection, got %v", inspectHost.InspectedAt)
+	}
+	beforeInspectLastSeen := inspectHost.LastSeen
+
+	// FindHostBySystemID must match case-insensitively, both directions.
+	found, err := st.FindHostBySystemID(ctx, "mixed-case-system-id")
+	if err != nil {
+		t.Fatalf("FindHostBySystemID (lowercase probe): %v", err)
+	}
+	if found.ID != inspectHost.ID {
+		t.Fatalf("FindHostBySystemID matched wrong host: %s != %s", found.ID, inspectHost.ID)
+	}
+	found2, err := st.FindHostBySystemID(ctx, "MIXED-CASE-SYSTEM-ID")
+	if err != nil {
+		t.Fatalf("FindHostBySystemID (uppercase probe): %v", err)
+	}
+	if found2.ID != inspectHost.ID {
+		t.Fatalf("FindHostBySystemID (uppercase) matched wrong host: %s != %s", found2.ID, inspectHost.ID)
+	}
+	if _, err := st.FindHostBySystemID(ctx, "no-such-system"); err != ErrNotFound {
+		t.Fatalf("FindHostBySystemID for unknown system: err = %v, want ErrNotFound", err)
+	}
+
+	manifest := json.RawMessage(`{"schema_version":1,"system_uuid":"mixed-case-system-id","facts":{"cpu":{"arch":"x86_64"}}}`)
+	snap, err := st.InsertSnapshot(ctx, InsertSnapshotParams{
+		HostID:        inspectHost.ID,
+		SchemaVersion: 1,
+		Manifest:      manifest,
+	})
+	if err != nil {
+		t.Fatalf("InsertSnapshot: %v", err)
+	}
+	if snap.HostID != inspectHost.ID || snap.SchemaVersion != 1 {
+		t.Fatalf("unexpected snapshot: %+v", snap)
+	}
+	if string(snap.Manifest) == "" {
+		t.Fatal("snapshot manifest round-tripped empty")
+	}
+
+	// A second, newer snapshot — GetLatestSnapshot and ListSnapshotsByHost
+	// must both put it first.
+	manifest2 := json.RawMessage(`{"schema_version":1,"system_uuid":"mixed-case-system-id","facts":{"cpu":{"arch":"arm64"}}}`)
+	snap2, err := st.InsertSnapshot(ctx, InsertSnapshotParams{
+		HostID:        inspectHost.ID,
+		SchemaVersion: 1,
+		Manifest:      manifest2,
+	})
+	if err != nil {
+		t.Fatalf("InsertSnapshot (2nd): %v", err)
+	}
+
+	latest, err := st.GetLatestSnapshot(ctx, inspectHost.ID)
+	if err != nil {
+		t.Fatalf("GetLatestSnapshot: %v", err)
+	}
+	if latest.ID != snap2.ID {
+		t.Fatalf("GetLatestSnapshot returned %s, want the newer snapshot %s", latest.ID, snap2.ID)
+	}
+
+	snapshots, err := st.ListSnapshotsByHost(ctx, inspectHost.ID)
+	if err != nil {
+		t.Fatalf("ListSnapshotsByHost: %v", err)
+	}
+	if len(snapshots) != 2 {
+		t.Fatalf("ListSnapshotsByHost returned %d rows, want 2", len(snapshots))
+	}
+	if snapshots[0].ID != snap2.ID || snapshots[1].ID != snap.ID {
+		t.Fatalf("ListSnapshotsByHost not newest-first: %+v", snapshots)
+	}
+
+	// UpdateHostFacts denormalizes summary facts, flips state to
+	// "inspected" from any prior state, stamps inspected_at, and must not
+	// touch last_seen.
+	arch := "x86_64"
+	cpuModel := "QEMU Virtual CPU"
+	cores := 4
+	memBytes := int64(17179869184)
+	diskCount := 2
+	nicCount := 1
+	gpuCount := 0
+	updated, err := st.UpdateHostFacts(ctx, UpdateHostFactsParams{
+		ID:          inspectHost.ID,
+		CPUArch:     &arch,
+		CPUModel:    &cpuModel,
+		CPUCores:    &cores,
+		MemoryBytes: &memBytes,
+		DiskCount:   &diskCount,
+		NICCount:    &nicCount,
+		GPUCount:    &gpuCount,
+	})
+	if err != nil {
+		t.Fatalf("UpdateHostFacts: %v", err)
+	}
+	if updated.State != "inspected" {
+		t.Fatalf("host state after UpdateHostFacts = %q, want inspected", updated.State)
+	}
+	if updated.CPUArch == nil || *updated.CPUArch != arch {
+		t.Fatalf("CPUArch = %v, want %q", updated.CPUArch, arch)
+	}
+	if updated.CPUCores == nil || *updated.CPUCores != cores {
+		t.Fatalf("CPUCores = %v, want %d", updated.CPUCores, cores)
+	}
+	if updated.MemoryBytes == nil || *updated.MemoryBytes != memBytes {
+		t.Fatalf("MemoryBytes = %v, want %d", updated.MemoryBytes, memBytes)
+	}
+	if updated.DiskCount == nil || *updated.DiskCount != diskCount {
+		t.Fatalf("DiskCount = %v, want %d", updated.DiskCount, diskCount)
+	}
+	if updated.InspectedAt == nil {
+		t.Fatal("InspectedAt not set after UpdateHostFacts")
+	}
+	if !updated.LastSeen.Equal(beforeInspectLastSeen) {
+		t.Fatalf("last_seen changed by UpdateHostFacts: %v -> %v", beforeInspectLastSeen, updated.LastSeen)
+	}
+
+	// Re-inspection is allowed from any state, including a state UpdateHostFacts
+	// itself does not set (e.g. simulating a host that moved on to "provisioned"
+	// before being re-inspected).
+	if _, err := st.pool.Exec(ctx, `UPDATE hosts SET state = 'provisioned' WHERE id = $1`, toPgUUID(inspectHost.ID)); err != nil {
+		t.Fatalf("test setup: forcing state to provisioned: %v", err)
+	}
+	reinspected, err := st.UpdateHostFacts(ctx, UpdateHostFactsParams{
+		ID:          inspectHost.ID,
+		CPUArch:     &arch,
+		CPUModel:    &cpuModel,
+		CPUCores:    &cores,
+		MemoryBytes: &memBytes,
+		DiskCount:   &diskCount,
+		NICCount:    &nicCount,
+		GPUCount:    &gpuCount,
+	})
+	if err != nil {
+		t.Fatalf("UpdateHostFacts (re-inspection): %v", err)
+	}
+	if reinspected.State != "inspected" {
+		t.Fatalf("host state after re-inspection = %q, want inspected (re-inspection must succeed from any state)", reinspected.State)
+	}
+
+	if _, err := st.UpdateHostFacts(ctx, UpdateHostFactsParams{ID: badUUID()}); err != ErrNotFound {
+		t.Fatalf("UpdateHostFacts for missing host: err = %v, want ErrNotFound", err)
+	}
+	if _, err := st.GetLatestSnapshot(ctx, badUUID()); err != ErrNotFound {
+		t.Fatalf("GetLatestSnapshot for host with no snapshots: err = %v, want ErrNotFound", err)
+	}
 }
 
 func strPtrTest(s string) *string { return &s }

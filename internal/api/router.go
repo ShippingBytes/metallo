@@ -57,9 +57,11 @@ func Router(cfg Config) http.Handler {
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Get("/hosts", listHostsHandler(cfg))
 		r.Get("/hosts/{id}", getHostHandler(cfg))
+		r.Get("/hosts/{id}/snapshots", listHostSnapshotsHandler(cfg))
 		r.Get("/scans", listScansHandler(cfg))
 		r.Get("/scans/{id}", getScanHandler(cfg))
 		r.Post("/scans", createScanHandler(cfg))
+		r.Post("/inspections", createInspectionHandler(cfg))
 	})
 
 	if cfg.UI != nil {

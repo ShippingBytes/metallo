@@ -1,0 +1,56 @@
+{{define "host_detail_content"}}
+<a class="back-link" href="/">&larr; back to hosts</a>
+
+<section>
+  <h2>Host {{shortID .Host.ID.String}}</h2>
+  <dl class="factlist">
+    <dt>State</dt><dd><span class="pill {{.Host.State}}">{{.Host.State}}</span></dd>
+    <dt>Endpoint</dt><dd class="mono">{{.Host.Endpoint}}</dd>
+    <dt>System ID</dt><dd class="mono">{{.Host.SystemID}}</dd>
+    <dt>Vendor</dt><dd>{{deref .Host.Vendor}}</dd>
+    <dt>Model</dt><dd>{{deref .Host.Model}}</dd>
+    <dt>Serial</dt><dd class="mono">{{deref .Host.Serial}}</dd>
+    <dt>Power</dt><dd>{{deref .Host.PowerState}}</dd>
+    <dt>Health</dt><dd>{{deref .Host.Health}}</dd>
+    <dt>BMC firmware</dt><dd class="mono">{{deref .Host.BMCFirmware}}</dd>
+    <dt>Redfish version</dt><dd>{{deref .Host.RedfishVersion}}</dd>
+    <dt>CPU arch</dt><dd>{{strOrDash .Host.CPUArch}}</dd>
+    <dt>CPU model</dt><dd>{{strOrDash .Host.CPUModel}}</dd>
+    <dt>CPU cores</dt><dd>{{intOrDash .Host.CPUCores}}</dd>
+    <dt>Memory</dt><dd>{{gibOrDash .Host.MemoryBytes}}</dd>
+    <dt>Disks</dt><dd>{{intOrDash .Host.DiskCount}}</dd>
+    <dt>NICs</dt><dd>{{intOrDash .Host.NICCount}}</dd>
+    <dt>GPUs</dt><dd>{{intOrDash .Host.GPUCount}}</dd>
+    <dt>First seen</dt><dd class="muted">{{reltime .Host.FirstSeen}}</dd>
+    <dt>Last seen</dt><dd class="muted">{{reltime .Host.LastSeen}}</dd>
+    <dt>Inspected</dt><dd class="muted">{{timeOrDash .Host.InspectedAt}}</dd>
+  </dl>
+</section>
+
+<section>
+  <h2>Latest manifest</h2>
+  {{if .LatestManifest}}
+  <pre class="manifest">{{.LatestManifest}}</pre>
+  {{else}}
+  <p class="muted">No inspection manifest yet — this host hasn't been through the inspection ramdisk.</p>
+  {{end}}
+</section>
+
+<section>
+  <h2>Snapshots</h2>
+  <table>
+    <thead><tr><th>Taken at</th><th>Schema version</th></tr></thead>
+    <tbody>
+      {{range .Snapshots}}
+      <tr>
+        <td class="mono">{{.TakenAt.Format "2006-01-02 15:04:05 MST"}}</td>
+        <td>{{.SchemaVersion}}</td>
+      </tr>
+      {{else}}
+      <tr><td colspan="2" class="muted">No snapshots yet.</td></tr>
+      {{end}}
+    </tbody>
+  </table>
+  <p class="count">{{len .Snapshots}} snapshot(s)</p>
+</section>
+{{end}}

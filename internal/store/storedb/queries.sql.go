@@ -32,6 +32,43 @@ func (q *Queries) CreateScan(ctx context.Context, targets []string) (Scan, error
 	return i, err
 }
 
+const findHostBySystemID = `-- name: FindHostBySystemID :one
+SELECT id, endpoint, system_id, vendor, model, serial, power_state, health, bmc_fw, redfish_version, state, first_seen, last_seen, raw, cpu_arch, cpu_model, cpu_cores, memory_bytes, disk_count, nic_count, gpu_count, inspected_at FROM hosts WHERE lower(system_id) = lower($1)
+`
+
+// Case-insensitive match against hosts.system_id, per
+// docs/notes/inspection-contract.md ("Server matches lower(system_uuid)
+// against lower(hosts.system_id)").
+func (q *Queries) FindHostBySystemID(ctx context.Context, systemID string) (Host, error) {
+	row := q.db.QueryRow(ctx, findHostBySystemID, systemID)
+	var i Host
+	err := row.Scan(
+		&i.ID,
+		&i.Endpoint,
+		&i.SystemID,
+		&i.Vendor,
+		&i.Model,
+		&i.Serial,
+		&i.PowerState,
+		&i.Health,
+		&i.BmcFw,
+		&i.RedfishVersion,
+		&i.State,
+		&i.FirstSeen,
+		&i.LastSeen,
+		&i.Raw,
+		&i.CpuArch,
+		&i.CpuModel,
+		&i.CpuCores,
+		&i.MemoryBytes,
+		&i.DiskCount,
+		&i.NicCount,
+		&i.GpuCount,
+		&i.InspectedAt,
+	)
+	return i, err
+}
+
 const finishScan = `-- name: FinishScan :one
 UPDATE scans SET
     status          = $1,
@@ -74,7 +111,7 @@ func (q *Queries) FinishScan(ctx context.Context, arg FinishScanParams) (Scan, e
 }
 
 const getHost = `-- name: GetHost :one
-SELECT id, endpoint, system_id, vendor, model, serial, power_state, health, bmc_fw, redfish_version, state, first_seen, last_seen, raw FROM hosts WHERE id = $1
+SELECT id, endpoint, system_id, vendor, model, serial, power_state, health, bmc_fw, redfish_version, state, first_seen, last_seen, raw, cpu_arch, cpu_model, cpu_cores, memory_bytes, disk_count, nic_count, gpu_count, inspected_at FROM hosts WHERE id = $1
 `
 
 func (q *Queries) GetHost(ctx context.Context, id pgtype.UUID) (Host, error) {
@@ -95,6 +132,31 @@ func (q *Queries) GetHost(ctx context.Context, id pgtype.UUID) (Host, error) {
 		&i.FirstSeen,
 		&i.LastSeen,
 		&i.Raw,
+		&i.CpuArch,
+		&i.CpuModel,
+		&i.CpuCores,
+		&i.MemoryBytes,
+		&i.DiskCount,
+		&i.NicCount,
+		&i.GpuCount,
+		&i.InspectedAt,
+	)
+	return i, err
+}
+
+const getLatestSnapshot = `-- name: GetLatestSnapshot :one
+SELECT id, host_id, taken_at, schema_version, manifest FROM hardware_snapshots WHERE host_id = $1 ORDER BY taken_at DESC LIMIT 1
+`
+
+func (q *Queries) GetLatestSnapshot(ctx context.Context, hostID pgtype.UUID) (HardwareSnapshot, error) {
+	row := q.db.QueryRow(ctx, getLatestSnapshot, hostID)
+	var i HardwareSnapshot
+	err := row.Scan(
+		&i.ID,
+		&i.HostID,
+		&i.TakenAt,
+		&i.SchemaVersion,
+		&i.Manifest,
 	)
 	return i, err
 }
@@ -119,8 +181,33 @@ func (q *Queries) GetScan(ctx context.Context, id pgtype.UUID) (Scan, error) {
 	return i, err
 }
 
+const insertSnapshot = `-- name: InsertSnapshot :one
+INSERT INTO hardware_snapshots (host_id, schema_version, manifest)
+VALUES ($1, $2, $3)
+RETURNING id, host_id, taken_at, schema_version, manifest
+`
+
+type InsertSnapshotParams struct {
+	HostID        pgtype.UUID `json:"host_id"`
+	SchemaVersion int32       `json:"schema_version"`
+	Manifest      []byte      `json:"manifest"`
+}
+
+func (q *Queries) InsertSnapshot(ctx context.Context, arg InsertSnapshotParams) (HardwareSnapshot, error) {
+	row := q.db.QueryRow(ctx, insertSnapshot, arg.HostID, arg.SchemaVersion, arg.Manifest)
+	var i HardwareSnapshot
+	err := row.Scan(
+		&i.ID,
+		&i.HostID,
+		&i.TakenAt,
+		&i.SchemaVersion,
+		&i.Manifest,
+	)
+	return i, err
+}
+
 const listHosts = `-- name: ListHosts :many
-SELECT id, endpoint, system_id, vendor, model, serial, power_state, health, bmc_fw, redfish_version, state, first_seen, last_seen, raw FROM hosts ORDER BY first_seen DESC
+SELECT id, endpoint, system_id, vendor, model, serial, power_state, health, bmc_fw, redfish_version, state, first_seen, last_seen, raw, cpu_arch, cpu_model, cpu_cores, memory_bytes, disk_count, nic_count, gpu_count, inspected_at FROM hosts ORDER BY first_seen DESC
 `
 
 func (q *Queries) ListHosts(ctx context.Context) ([]Host, error) {
@@ -147,6 +234,14 @@ func (q *Queries) ListHosts(ctx context.Context) ([]Host, error) {
 			&i.FirstSeen,
 			&i.LastSeen,
 			&i.Raw,
+			&i.CpuArch,
+			&i.CpuModel,
+			&i.CpuCores,
+			&i.MemoryBytes,
+			&i.DiskCount,
+			&i.NicCount,
+			&i.GpuCount,
+			&i.InspectedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -191,6 +286,104 @@ func (q *Queries) ListScans(ctx context.Context) ([]Scan, error) {
 	return items, nil
 }
 
+const listSnapshotsByHost = `-- name: ListSnapshotsByHost :many
+SELECT id, host_id, taken_at, schema_version, manifest FROM hardware_snapshots WHERE host_id = $1 ORDER BY taken_at DESC
+`
+
+func (q *Queries) ListSnapshotsByHost(ctx context.Context, hostID pgtype.UUID) ([]HardwareSnapshot, error) {
+	rows, err := q.db.Query(ctx, listSnapshotsByHost, hostID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []HardwareSnapshot
+	for rows.Next() {
+		var i HardwareSnapshot
+		if err := rows.Scan(
+			&i.ID,
+			&i.HostID,
+			&i.TakenAt,
+			&i.SchemaVersion,
+			&i.Manifest,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const updateHostFacts = `-- name: UpdateHostFacts :one
+UPDATE hosts SET
+    cpu_arch     = $1,
+    cpu_model    = $2,
+    cpu_cores    = $3,
+    memory_bytes = $4,
+    disk_count   = $5,
+    nic_count    = $6,
+    gpu_count    = $7,
+    state        = 'inspected',
+    inspected_at = now()
+WHERE id = $8
+RETURNING id, endpoint, system_id, vendor, model, serial, power_state, health, bmc_fw, redfish_version, state, first_seen, last_seen, raw, cpu_arch, cpu_model, cpu_cores, memory_bytes, disk_count, nic_count, gpu_count, inspected_at
+`
+
+type UpdateHostFactsParams struct {
+	CpuArch     *string     `json:"cpu_arch"`
+	CpuModel    *string     `json:"cpu_model"`
+	CpuCores    *int32      `json:"cpu_cores"`
+	MemoryBytes *int64      `json:"memory_bytes"`
+	DiskCount   *int32      `json:"disk_count"`
+	NicCount    *int32      `json:"nic_count"`
+	GpuCount    *int32      `json:"gpu_count"`
+	ID          pgtype.UUID `json:"id"`
+}
+
+// Denormalizes inspection summary facts onto the host row and flips state to
+// 'inspected' (from any prior state — re-inspection is allowed). last_seen is
+// intentionally untouched: that's discovery's signal, not inspection's.
+func (q *Queries) UpdateHostFacts(ctx context.Context, arg UpdateHostFactsParams) (Host, error) {
+	row := q.db.QueryRow(ctx, updateHostFacts,
+		arg.CpuArch,
+		arg.CpuModel,
+		arg.CpuCores,
+		arg.MemoryBytes,
+		arg.DiskCount,
+		arg.NicCount,
+		arg.GpuCount,
+		arg.ID,
+	)
+	var i Host
+	err := row.Scan(
+		&i.ID,
+		&i.Endpoint,
+		&i.SystemID,
+		&i.Vendor,
+		&i.Model,
+		&i.Serial,
+		&i.PowerState,
+		&i.Health,
+		&i.BmcFw,
+		&i.RedfishVersion,
+		&i.State,
+		&i.FirstSeen,
+		&i.LastSeen,
+		&i.Raw,
+		&i.CpuArch,
+		&i.CpuModel,
+		&i.CpuCores,
+		&i.MemoryBytes,
+		&i.DiskCount,
+		&i.NicCount,
+		&i.GpuCount,
+		&i.InspectedAt,
+	)
+	return i, err
+}
+
 const upsertHost = `-- name: UpsertHost :one
 
 INSERT INTO hosts (
@@ -210,7 +403,7 @@ ON CONFLICT (endpoint, system_id) DO UPDATE SET
     redfish_version = EXCLUDED.redfish_version,
     raw             = EXCLUDED.raw,
     last_seen       = now()
-RETURNING id, endpoint, system_id, vendor, model, serial, power_state, health, bmc_fw, redfish_version, state, first_seen, last_seen, raw
+RETURNING id, endpoint, system_id, vendor, model, serial, power_state, health, bmc_fw, redfish_version, state, first_seen, last_seen, raw, cpu_arch, cpu_model, cpu_cores, memory_bytes, disk_count, nic_count, gpu_count, inspected_at
 `
 
 type UpsertHostParams struct {
@@ -261,6 +454,14 @@ func (q *Queries) UpsertHost(ctx context.Context, arg UpsertHostParams) (Host, e
 		&i.FirstSeen,
 		&i.LastSeen,
 		&i.Raw,
+		&i.CpuArch,
+		&i.CpuModel,
+		&i.CpuCores,
+		&i.MemoryBytes,
+		&i.DiskCount,
+		&i.NicCount,
+		&i.GpuCount,
+		&i.InspectedAt,
 	)
 	return i, err
 }

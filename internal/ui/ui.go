@@ -3,11 +3,13 @@ package ui
 import (
 	"bytes"
 	"embed"
+	"encoding/json"
 	"fmt"
 	"html/template"
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -23,9 +25,13 @@ var embedFS embed.FS
 
 // funcMap holds the small set of presentation helpers the templates use.
 var funcMap = template.FuncMap{
-	"shortID": shortID,
-	"deref":   deref,
-	"reltime": reltime,
+	"shortID":    shortID,
+	"deref":      deref,
+	"reltime":    reltime,
+	"strOrDash":  strOrDash,
+	"intOrDash":  intOrDash,
+	"gibOrDash":  gibOrDash,
+	"timeOrDash": timeOrDash,
 }
 
 // templates is parsed once at package init: base layout + hosts page +
@@ -50,6 +56,7 @@ func Handler(cfg api.Config) http.Handler {
 
 	r := chi.NewRouter()
 	r.Get("/", h.index)
+	r.Get("/hosts/{id}", h.hostDetail)
 	r.Get("/partials/hosts", h.hostsTable)
 	r.Get("/partials/scans/{id}", h.scanStatus)
 	r.Post("/ui/scans", h.startScan)
@@ -107,6 +114,59 @@ func (h *handlers) hostsTable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.render(w, "hosts_table", hosts)
+}
+
+// hostDetailData is the model for the host detail page: summary facts (on
+// Host) plus the full snapshot history and a pretty-printed rendering of the
+// latest manifest for the raw section.
+type hostDetailData struct {
+	Host           store.Host
+	Snapshots      []store.Snapshot
+	LatestManifest string // pretty-printed JSON, "" if never inspected
+}
+
+// hostDetail renders GET /hosts/{id}: summary facts, the latest inspection
+// manifest, and the full snapshot history for one host.
+func (h *handlers) hostDetail(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		http.Error(w, "invalid host id", http.StatusBadRequest)
+		return
+	}
+
+	host, err := h.cfg.Store.GetHost(r.Context(), id)
+	if err != nil {
+		if err == store.ErrNotFound {
+			http.Error(w, "host not found", http.StatusNotFound)
+			return
+		}
+		h.fail(w, "getting host", err)
+		return
+	}
+
+	snapshots, err := h.cfg.Store.ListSnapshotsByHost(r.Context(), id)
+	if err != nil {
+		h.fail(w, "listing snapshots", err)
+		return
+	}
+
+	data := hostDetailData{Host: host, Snapshots: snapshots}
+	if len(snapshots) > 0 {
+		// ListSnapshotsByHost returns newest-first (store.go), so the first
+		// element is the latest manifest.
+		var pretty bytes.Buffer
+		if err := json.Indent(&pretty, snapshots[0].Manifest, "", "  "); err == nil {
+			data.LatestManifest = pretty.String()
+		} else {
+			data.LatestManifest = string(snapshots[0].Manifest)
+		}
+	}
+
+	name := "host_page"
+	if isHTMX(r) {
+		name = "host_detail_content"
+	}
+	h.render(w, name, data)
 }
 
 // scanStatus renders the live scan status line for one scan (the htmx poll
@@ -220,6 +280,41 @@ func deref(s *string) string {
 		return ""
 	}
 	return *s
+}
+
+// strOrDash renders a nullable string column: an em-dash before the host has
+// been inspected (nil or empty), the value otherwise.
+func strOrDash(s *string) string {
+	if s == nil || *s == "" {
+		return "—"
+	}
+	return *s
+}
+
+// intOrDash renders a nullable int column (cores/disks/nics/gpus): an
+// em-dash before the host has been inspected.
+func intOrDash(i *int) string {
+	if i == nil {
+		return "—"
+	}
+	return strconv.Itoa(*i)
+}
+
+// gibOrDash renders a nullable byte count as human GiB, one decimal place.
+func gibOrDash(b *int64) string {
+	if b == nil {
+		return "—"
+	}
+	return fmt.Sprintf("%.1f GiB", float64(*b)/(1<<30))
+}
+
+// timeOrDash renders a nullable timestamp (inspected_at) with the same
+// relative-time formatting as reltime.
+func timeOrDash(t *time.Time) string {
+	if t == nil {
+		return "—"
+	}
+	return reltime(*t)
 }
 
 // reltime renders a compact "time ago" for last-seen columns.

@@ -2,24 +2,31 @@
   <thead>
     <tr>
       <th>Endpoint</th><th>System</th><th>Vendor</th><th>Model</th>
-      <th>Serial</th><th>Power</th><th>Health</th><th>BMC FW</th><th>Last seen</th>
+      <th>Serial</th><th>State</th><th>Power</th><th>Health</th>
+      <th>Arch</th><th>Cores</th><th>Mem</th><th>Disks</th><th>NICs</th>
+      <th>Last seen</th>
     </tr>
   </thead>
   <tbody>
     {{range .}}
     <tr>
-      <td class="mono">{{.Endpoint}}</td>
+      <td class="mono"><a href="/hosts/{{.ID}}">{{.Endpoint}}</a></td>
       <td class="mono">{{shortID .SystemID}}</td>
       <td>{{deref .Vendor}}</td>
       <td>{{deref .Model}}</td>
       <td class="mono">{{deref .Serial}}</td>
+      <td><span class="pill {{.State}}">{{.State}}</span></td>
       <td>{{deref .PowerState}}</td>
       <td>{{deref .Health}}</td>
-      <td class="mono">{{deref .BMCFirmware}}</td>
+      <td>{{strOrDash .CPUArch}}</td>
+      <td>{{intOrDash .CPUCores}}</td>
+      <td>{{gibOrDash .MemoryBytes}}</td>
+      <td>{{intOrDash .DiskCount}}</td>
+      <td>{{intOrDash .NICCount}}</td>
       <td class="muted">{{reltime .LastSeen}}</td>
     </tr>
     {{else}}
-    <tr><td colspan="9" class="muted">No hosts yet — start a scan above.</td></tr>
+    <tr><td colspan="14" class="muted">No hosts yet — start a scan above.</td></tr>
     {{end}}
   </tbody>
 </table>
