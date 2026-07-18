@@ -51,8 +51,8 @@
       devShells = forAll (pkgs: {
         default = pkgs.mkShell {
           packages = [
-            # --- Go toolchain (go.mod says `go 1.25`) ---
-            pkgs.go_1_25
+            # --- Go toolchain (go.mod says `go 1.26`) ---
+            pkgs.go_1_26
             pkgs.gopls
             pkgs.golangci-lint
             pkgs.sqlc

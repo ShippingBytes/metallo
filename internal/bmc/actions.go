@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/stmcginnis/gofish/redfish"
+	"github.com/stmcginnis/gofish/schemas"
 )
 
 // BootTarget is the neutral one-shot/persistent boot device selector used by
@@ -26,7 +26,7 @@ const (
 // its SMBIOS UUID. A real BMC exposes one System; the sushy lab (and Redfish
 // aggregators) expose many behind one service root, so every action must name
 // which System it targets (docs/02-architecture.md §5).
-func (c *Connection) findSystem(ctx context.Context, systemID string) (*redfish.ComputerSystem, error) {
+func (c *Connection) findSystem(ctx context.Context, systemID string) (*schemas.ComputerSystem, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -54,13 +54,13 @@ func (c *Connection) PowerState(ctx context.Context, systemID string) (string, e
 // PowerOn turns a System on. No-op-safe: Redfish returns an error if already
 // on, which callers that just want "make sure it's running" can ignore.
 func (c *Connection) PowerOn(ctx context.Context, systemID string) error {
-	return c.reset(ctx, systemID, redfish.OnResetType)
+	return c.reset(ctx, systemID, schemas.OnResetType)
 }
 
 // PowerOff forces a System off (ForceOff, not GracefulShutdown — the ramdisk
 // has already done its work or we are recovering a wedged host).
 func (c *Connection) PowerOff(ctx context.Context, systemID string) error {
-	return c.reset(ctx, systemID, redfish.ForceOffResetType)
+	return c.reset(ctx, systemID, schemas.ForceOffResetType)
 }
 
 // PowerCycle power-cycles a System. If the System is currently Off it is
@@ -77,22 +77,25 @@ func (c *Connection) PowerCycle(ctx context.Context, systemID string) error {
 	if err != nil {
 		return err
 	}
-	if sys.PowerState == redfish.OffPowerState {
-		return sys.Reset(redfish.OnResetType)
+	if sys.PowerState == schemas.OffPowerState {
+		_, err := sys.Reset(schemas.OnResetType)
+		return err
 	}
-	if err := sys.Reset(redfish.PowerCycleResetType); err != nil {
+	if _, err := sys.Reset(schemas.PowerCycleResetType); err != nil {
 		// Fallback for BMCs that reject PowerCycle but accept ForceRestart.
-		return sys.Reset(redfish.ForceRestartResetType)
+		_, ferr := sys.Reset(schemas.ForceRestartResetType)
+		return ferr
 	}
 	return nil
 }
 
-func (c *Connection) reset(ctx context.Context, systemID string, rt redfish.ResetType) error {
+func (c *Connection) reset(ctx context.Context, systemID string, rt schemas.ResetType) error {
 	sys, err := c.findSystem(ctx, systemID)
 	if err != nil {
 		return err
 	}
-	return sys.Reset(rt)
+	_, err = sys.Reset(rt)
+	return err
 }
 
 // SetBootOverride sets the next-boot device for a System. When once is true
@@ -114,24 +117,24 @@ func (c *Connection) SetBootOverride(ctx context.Context, systemID string, targe
 		return err
 	}
 
-	var rfTarget redfish.BootSourceOverrideTarget
+	var rfTarget schemas.BootSource
 	switch target {
 	case BootCD:
-		rfTarget = redfish.CdBootSourceOverrideTarget
+		rfTarget = schemas.CdBootSource
 	case BootPXE:
-		rfTarget = redfish.PxeBootSourceOverrideTarget
+		rfTarget = schemas.PxeBootSource
 	case BootDisk:
-		rfTarget = redfish.HddBootSourceOverrideTarget
+		rfTarget = schemas.HddBootSource
 	default:
 		return fmt.Errorf("unknown boot target %q (want cd|pxe|disk)", target)
 	}
 
-	enabled := redfish.ContinuousBootSourceOverrideEnabled
+	enabled := schemas.ContinuousBootSourceOverrideEnabled
 	if once {
-		enabled = redfish.OnceBootSourceOverrideEnabled
+		enabled = schemas.OnceBootSourceOverrideEnabled
 	}
 
-	return sys.SetBoot(redfish.Boot{
+	return sys.SetBoot(&schemas.Boot{
 		BootSourceOverrideTarget:  rfTarget,
 		BootSourceOverrideEnabled: enabled,
 	})
@@ -142,7 +145,7 @@ func (c *Connection) SetBootOverride(ctx context.Context, systemID string, targe
 // BMCs are split across both, so we try the System first (newer sushy, modern
 // iDRAC/iLO) and fall back to walking the managing Managers (older firmware,
 // and the path hack/e2e/smoke.sh exercises).
-func (c *Connection) cdMedia(systemID string) (*redfish.VirtualMedia, error) {
+func (c *Connection) cdMedia(systemID string) (*schemas.VirtualMedia, error) {
 	sys, err := c.findSystemNoCtx(systemID)
 	if err != nil {
 		return nil, err
@@ -173,10 +176,10 @@ func (c *Connection) cdMedia(systemID string) (*redfish.VirtualMedia, error) {
 // pickCD returns the first CD/DVD-capable virtual media, falling back to a
 // slot whose Id/Name looks like a CD when MediaTypes is unpopulated (some
 // emulators and BMCs leave it empty).
-func pickCD(media []*redfish.VirtualMedia) *redfish.VirtualMedia {
+func pickCD(media []*schemas.VirtualMedia) *schemas.VirtualMedia {
 	for _, vm := range media {
 		for _, t := range vm.MediaTypes {
-			if t == redfish.CDMediaType || t == redfish.DVDMediaType {
+			if t == schemas.CDVirtualMediaType || t == schemas.DVDVirtualMediaType {
 				return vm
 			}
 		}
@@ -211,11 +214,16 @@ func (c *Connection) InsertVirtualMedia(ctx context.Context, systemID, isoURL st
 	if err != nil {
 		return err
 	}
-	if cd.Inserted {
+	if cd.Inserted != nil && *cd.Inserted {
 		// Idempotency: eject a stale image first so a re-run isn't rejected.
-		_ = cd.EjectMedia()
+		_, _ = cd.EjectMedia()
 	}
-	if err := cd.InsertMedia(isoURL, true, true); err != nil {
+	insertTrue := true
+	if _, err := cd.InsertMedia(&schemas.VirtualMediaInsertMediaParameters{
+		Image:          isoURL,
+		Inserted:       &insertTrue,
+		WriteProtected: &insertTrue,
+	}); err != nil {
 		return fmt.Errorf("insert virtual media %q: %w", isoURL, err)
 	}
 	return nil
@@ -231,10 +239,10 @@ func (c *Connection) EjectVirtualMedia(ctx context.Context, systemID string) err
 	if err != nil {
 		return err
 	}
-	if !cd.Inserted {
+	if cd.Inserted == nil || !*cd.Inserted {
 		return nil
 	}
-	if err := cd.EjectMedia(); err != nil {
+	if _, err := cd.EjectMedia(); err != nil {
 		return fmt.Errorf("eject virtual media: %w", err)
 	}
 	return nil
@@ -242,6 +250,6 @@ func (c *Connection) EjectVirtualMedia(ctx context.Context, systemID string) err
 
 // findSystemNoCtx is the ctx-free variant used by the VirtualMedia helpers,
 // which are already reached through a ctx-checked public method.
-func (c *Connection) findSystemNoCtx(systemID string) (*redfish.ComputerSystem, error) {
+func (c *Connection) findSystemNoCtx(systemID string) (*schemas.ComputerSystem, error) {
 	return c.findSystem(context.Background(), systemID)
 }

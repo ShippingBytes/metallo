@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/stmcginnis/gofish"
-	"github.com/stmcginnis/gofish/redfish"
+	"github.com/stmcginnis/gofish/schemas"
 )
 
 // ConnectConfig configures a single Redfish connection attempt against one
@@ -125,11 +125,11 @@ func (c *Connection) EnumerateSystems(ctx context.Context) ([]System, []string, 
 		return nil, notes, fmt.Errorf("list systems: %w", err)
 	}
 
-	// gofish (v0.20.0) exposes no ComputerSystem.Chassis() accessor, so we
-	// can only attribute chassis model/serial when the endpoint presents a
-	// single chassis (holds for one-system BMCs and the sushy lab). Recorded
-	// as a gofish friction point rather than guessing across many chassis.
-	var soleChassis *redfish.Chassis
+	// gofish exposes no ComputerSystem.Chassis() accessor, so we can only
+	// attribute chassis model/serial when the endpoint presents a single
+	// chassis (holds for one-system BMCs and the sushy lab). Recorded as a
+	// gofish friction point rather than guessing across many chassis.
+	var soleChassis *schemas.Chassis
 	if chassis, cerr := svc.Chassis(); cerr != nil {
 		notes = append(notes, fmt.Sprintf("chassis walk failed: %v", cerr))
 	} else if len(chassis) == 1 {
