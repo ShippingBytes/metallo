@@ -6,3 +6,4 @@
 *.iso
 /hack/e2e/state/
 coverage.out
+/hack/dev/state/

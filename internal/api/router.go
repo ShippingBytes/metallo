@@ -22,6 +22,13 @@ type Config struct {
 	// Logger is used for request-scoped logging middleware. If nil, the
 	// default slog logger is used.
 	Logger *slog.Logger
+	// Store backs the /api/v1/hosts and /api/v1/scans routes. If nil, those
+	// routes respond 500 "store not wired" rather than panicking — /healthz
+	// and /version keep working regardless.
+	Store Store
+	// Runner executes POST /api/v1/scans in the background. If nil, that
+	// route responds 501 "scanner not wired".
+	Runner ScanRunner
 }
 
 // Router builds the top-level chi.Router for prospectd. cmd/prospectd
@@ -40,6 +47,14 @@ func Router(cfg Config) http.Handler {
 
 	r.Get("/healthz", healthzHandler(cfg))
 	r.Get("/version", versionHandler(cfg))
+
+	r.Route("/api/v1", func(r chi.Router) {
+		r.Get("/hosts", listHostsHandler(cfg))
+		r.Get("/hosts/{id}", getHostHandler(cfg))
+		r.Get("/scans", listScansHandler(cfg))
+		r.Get("/scans/{id}", getScanHandler(cfg))
+		r.Post("/scans", createScanHandler(cfg))
+	})
 
 	return r
 }

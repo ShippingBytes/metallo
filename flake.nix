@@ -58,6 +58,9 @@
             pkgs.sqlc
             pkgs.oapi-codegen
 
+            # --- local Postgres for store dev/tests (hack/dev/postgres.sh) ---
+            pkgs.postgresql_16
+
             # --- e2e lab: virtualization ---
             pkgs.qemu_kvm # qemu-system-<host-arch> + qemu-img (host arch only, smaller closure)
             pkgs.libvirt # virsh + session daemons (virtqemud/libvirtd auto-spawn on qemu:///session)
