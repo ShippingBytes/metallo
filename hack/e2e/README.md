@@ -78,3 +78,36 @@ real hardware.
   `PROSPECT_OVMF_VARS`), wired as explicit pflash loader + per-node NVRAM
   under `state/nvram/` — no reliance on libvirt firmware auto-discovery.
 - sushy log: `state/log/sushy.log`; pid: `state/sushy.pid`.
+
+## Inspection e2e (Phase 2)
+
+`inspect-e2e.sh` proves the in-band inspection loop end-to-end on one node:
+build the inspection ramdisk ISO (`ramdisk/build-iso.sh`, GRUB-EFI +
+nixpkgs kernel + `cmd/prospect-inspect` as `/init`), serve it over localhost
+HTTP, then `prospectd inspect` drives the Redfish flow — VirtualMedia insert,
+one-shot Cd boot override, power on, poll until the guest powers itself off —
+and asserts the manifest that lands on a capture stub
+(`manifest_stub.py`, which mimics the contract's `202 {"snapshot_id"}`).
+
+```console
+$ nix develop --command hack/e2e/inspect-e2e.sh
+```
+
+Notes / lab-specific mechanics:
+
+- **Guest→host networking is QEMU user-mode (slirp)**: the ramdisk agent
+  reaches the host at `10.0.2.2`, which is what gets baked into
+  `prospect.server=` on the ISO's kernel cmdline. No root, no bridges.
+- The script **redefines the node** before inspecting: RAM is raised to 1 GiB
+  (up.sh's 256 MiB is plenty for powered-off Redfish tests, too small for a
+  kernel+initramfs), and the serial console is switched from pty to a file
+  (`state/console-<node>.log`) so the agent's log is captured.
+- sushy inserts the ISO by **downloading it into the `prospect-e2e` pool**
+  and attaching it as a SATA cdrom; the boot override is applied as
+  per-device `<boot order>` XML. Do not PATCH `BootSourceOverrideMode`
+  against sushy — its libvirt driver rebuilds the `<loader>` element and
+  wipes the explicit OVMF pflash config (internal/bmc.SetBootOverride
+  deliberately omits it).
+- If virtual-media boot fails to produce a manifest, the script falls back to
+  a **direct virsh cdrom attach** and says so loudly (`DEVIATION`) — the
+  point of the spike is measuring vmedia-boot reliability, not hiding it.

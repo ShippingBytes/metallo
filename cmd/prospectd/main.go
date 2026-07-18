@@ -76,6 +76,14 @@ func main() {
 		return
 	}
 
+	if len(args) > 0 && args[0] == "inspect" {
+		if err := runInspect(args[1:], os.Stdout, os.Stderr); err != nil {
+			fmt.Fprintln(os.Stderr, "prospectd inspect:", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	if err := run(args, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, "prospectd:", err)
 		os.Exit(1)

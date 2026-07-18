@@ -74,6 +74,17 @@
             pkgs.zstd
             pkgs.curl
             pkgs.jq
+
+            # --- inspection ramdisk ISO build (ramdisk/build-iso.sh) ---
+            # grub-mkrescue (+ mtools for the EFI FAT image) assembles the
+            # UEFI-bootable ISO; the EFI build (x86_64-efi platform) is
+            # required — the lab's OVMF guests boot UEFI only, and the
+            # BIOS-only grub2 produces an ISO OVMF cannot boot. xz decompresses
+            # the kernel's .ko.xz modules into the initramfs (the stock kernel
+            # builds virtio/AHCI as modules, so the ramdisk must carry them).
+            pkgs.grub2_efi
+            pkgs.mtools
+            pkgs.xz
           ];
 
           # UEFI firmware for the lab VMs. hack/e2e reads these; explicit
@@ -83,6 +94,11 @@
             PROSPECT_OVMF_VARS = "${pkgs.OVMF.fd}/FV/OVMF_VARS.fd";
             # Rootless everything: the lab runs against the per-user libvirt.
             LIBVIRT_DEFAULT_URI = "qemu:///session";
+            # Inspection ramdisk kernel + its module tree, consumed by
+            # ramdisk/build-iso.sh. The stock nixpkgs kernel ships virtio/AHCI
+            # as loadable modules; the builder stages the ones the guest needs.
+            PROSPECT_KERNEL = "${pkgs.linux}/bzImage";
+            PROSPECT_KERNEL_MODULES = "${pkgs.linux.modules}";
           };
         };
       });

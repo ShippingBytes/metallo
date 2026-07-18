@@ -49,10 +49,10 @@ type Config struct {
 
 // Endpoint is a discovered Redfish service and the Systems behind it.
 type Endpoint struct {
-	Addr                   string            `json:"addr"`
-	Scheme                 string            `json:"scheme"`
-	RedfishVersion         string            `json:"redfish_version"`
-	WorkingCredentialIndex int               `json:"working_credential_index"`
+	Addr                   string       `json:"addr"`
+	Scheme                 string       `json:"scheme"`
+	RedfishVersion         string       `json:"redfish_version"`
+	WorkingCredentialIndex int          `json:"working_credential_index"`
 	Systems                []bmc.System `json:"systems"`
 	Notes                  []string     `json:"notes,omitempty"`
 	Errors                 []string     `json:"errors,omitempty"`

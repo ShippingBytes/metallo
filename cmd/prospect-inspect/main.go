@@ -1,0 +1,193 @@
+// Command prospect-inspect is the in-guest inspection agent: a static,
+// dependency-light Go binary that runs as PID 1 (/init) inside the Prospect
+// inspection ramdisk. It brings up the network, collects a hardware manifest
+// (docs/notes/inspection-contract.md), POSTs it to the server named on the
+// kernel cmdline (prospect.server=), and powers the machine off.
+//
+// Boot sequence as init:
+//
+//	mount /proc /sys /dev  ->  DHCP up the NICs  ->  read product_uuid  ->
+//	collect facts (ghw + smart.go)  ->  POST manifest (retry ~60s)  ->
+//	log everything to console  ->  power off.
+//
+// It also runs as an ordinary process on a dev host (PID != 1) for testing:
+// it then skips mounts/networking/poweroff and just collects, printing (and
+// optionally POSTing, with --server) the manifest. Build it static:
+//
+//	CGO_ENABLED=0 go build ./cmd/prospect-inspect
+//
+// LLDP note: passive LLDP capture is intentionally omitted in this spike.
+// gopacket's live-capture path is awkward to make work CGO-free in a minimal
+// ramdisk, and QEMU user-mode/slirp (the lab network) has no switch neighbor
+// to hear, so the field would always be null here. The manifest keeps the
+// nics[].lldp shape (omitted when absent) so a driver-bundled ramdisk variant
+// can fill it in later without a contract change.
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+)
+
+func main() {
+	fs := flag.NewFlagSet("prospect-inspect", flag.ContinueOnError)
+	serverFlag := fs.String("server", "", "manifest POST target base URL (overrides env/cmdline; dev use)")
+	collectOnly := fs.Bool("collect-only", false, "collect and print the manifest, do not POST or power off (dev use)")
+	noPower := fs.Bool("no-poweroff", false, "never power off, even when running as init (dev use)")
+	// As init the kernel may hand us cmdline tokens as argv; ignore parse
+	// errors so an unknown token never wedges the boot.
+	_ = fs.Parse(os.Args[1:])
+
+	isInit := os.Getpid() == 1
+	start := time.Now()
+	logf := consoleLogger()
+
+	logf("prospect-inspect starting (pid=%d, init=%v)", os.Getpid(), isInit)
+
+	// As init, guarantee a power-off no matter how we exit — returning from
+	// PID 1 panics the kernel.
+	if isInit && !*noPower && !*collectOnly {
+		defer powerOff(logf)
+	}
+
+	if isInit {
+		mountPseudoFS(logf)
+		seedEntropy(logf)
+		loadModules(logf)
+		netCtx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		if iface, err := bringUpNetwork(netCtx, logf); err != nil {
+			logf("network setup failed: %v (continuing; POST will likely fail)", err)
+		} else {
+			logf("network ready on %s", iface)
+		}
+		cancel()
+	}
+
+	manifest := collect(logf)
+	logf("collected: %s", summaryLine(manifest))
+
+	pretty, _ := json.MarshalIndent(manifest, "", "  ")
+	logf("manifest:\n%s", pretty)
+
+	server := resolveServer(*serverFlag, logf)
+
+	switch {
+	case *collectOnly:
+		logf("collect-only: not posting")
+	case server == "":
+		logf("no prospect.server configured: manifest not posted")
+	default:
+		if err := postManifest(server, manifest, logf); err != nil {
+			logf("POST failed after retries: %v", err)
+		} else {
+			logf("manifest accepted by %s", server)
+		}
+	}
+
+	logf("done in %s", time.Since(start).Round(time.Millisecond))
+	// If init, the deferred powerOff runs now. Otherwise just return.
+}
+
+// consoleLogger returns a timestamped logger writing to stdout, which for PID
+// 1 in the ramdisk is the kernel console (console=ttyS0 on the cmdline).
+func consoleLogger() func(string, ...any) {
+	return func(format string, args ...any) {
+		fmt.Printf("[prospect-inspect %s] %s\n",
+			time.Now().Format("15:04:05"), fmt.Sprintf(format, args...))
+	}
+}
+
+// resolveServer determines the manifest POST target, in priority order:
+// --server flag, PROSPECT_SERVER env, then prospect.server= on the kernel
+// cmdline (the contract's fixed discovery mechanism).
+func resolveServer(flagVal string, logf func(string, ...any)) string {
+	if flagVal != "" {
+		return strings.TrimRight(flagVal, "/")
+	}
+	if env := os.Getenv("PROSPECT_SERVER"); env != "" {
+		return strings.TrimRight(env, "/")
+	}
+	if v := cmdlineValue("prospect.server"); v != "" {
+		logf("server from kernel cmdline: %s", v)
+		return strings.TrimRight(v, "/")
+	}
+	return ""
+}
+
+// cmdlineValue extracts key=value from /proc/cmdline (space-separated tokens).
+func cmdlineValue(key string) string {
+	b, err := os.ReadFile("/proc/cmdline")
+	if err != nil {
+		return ""
+	}
+	for _, tok := range strings.Fields(string(b)) {
+		if k, v, ok := strings.Cut(tok, "="); ok && k == key {
+			return v
+		}
+	}
+	return ""
+}
+
+// postManifest POSTs the manifest to {server}/api/v1/inspections, retrying
+// with capped exponential backoff for up to ~60s total. It treats any 2xx as
+// success; a 4xx (e.g. 404 unknown system, 400 bad schema) is terminal and
+// not retried, since retrying cannot change the outcome.
+func postManifest(server string, m Manifest, logf func(string, ...any)) error {
+	url := server + "/api/v1/inspections"
+	body, err := json.Marshal(m)
+	if err != nil {
+		return fmt.Errorf("marshal manifest: %w", err)
+	}
+
+	client := &http.Client{Timeout: 10 * time.Second}
+	deadline := time.Now().Add(60 * time.Second)
+	backoff := time.Second
+	attempt := 0
+
+	for {
+		attempt++
+		code, respBody, err := postOnce(client, url, body)
+		switch {
+		case err != nil:
+			logf("POST attempt %d: %v", attempt, err)
+		case code >= 200 && code < 300:
+			logf("POST attempt %d: %d %s", attempt, code, strings.TrimSpace(respBody))
+			return nil
+		case code >= 400 && code < 500:
+			return fmt.Errorf("server rejected manifest: %d %s", code, strings.TrimSpace(respBody))
+		default:
+			logf("POST attempt %d: server %d %s", attempt, code, strings.TrimSpace(respBody))
+		}
+
+		if time.Now().After(deadline) {
+			return fmt.Errorf("giving up after %d attempt(s)", attempt)
+		}
+		time.Sleep(backoff)
+		if backoff < 8*time.Second {
+			backoff *= 2
+		}
+	}
+}
+
+func postOnce(client *http.Client, url string, body []byte) (int, string, error) {
+	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		return 0, "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, "", err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	buf := new(bytes.Buffer)
+	_, _ = buf.ReadFrom(resp.Body)
+	return resp.StatusCode, buf.String(), nil
+}
