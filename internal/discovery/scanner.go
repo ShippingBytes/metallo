@@ -45,10 +45,6 @@ type Config struct {
 	Concurrency int
 	// Timeout per probe (default DefaultTimeout).
 	Timeout time.Duration
-	// RunBMClibEval additionally runs the bmclib evaluation against every
-	// discovered endpoint and attaches its report (off by default; the scan
-	// data path is gofish-direct).
-	RunBMClibEval bool
 }
 
 // Endpoint is a discovered Redfish service and the Systems behind it.
@@ -57,10 +53,9 @@ type Endpoint struct {
 	Scheme                 string            `json:"scheme"`
 	RedfishVersion         string            `json:"redfish_version"`
 	WorkingCredentialIndex int               `json:"working_credential_index"`
-	Systems                []bmc.System      `json:"systems"`
-	Notes                  []string          `json:"notes,omitempty"`
-	Errors                 []string          `json:"errors,omitempty"`
-	BMClib                 *bmc.BMClibReport `json:"bmclib_eval,omitempty"`
+	Systems                []bmc.System `json:"systems"`
+	Notes                  []string     `json:"notes,omitempty"`
+	Errors                 []string     `json:"errors,omitempty"`
 }
 
 // Result is the outcome of a scan.
@@ -118,7 +113,7 @@ func Scan(ctx context.Context, cfg Config) (*Result, error) {
 		}
 		go func(t target) {
 			defer func() { <-sem }()
-			ep := probeTarget(ctx, t, cfg.Credentials, timeout, cfg.RunBMClibEval)
+			ep := probeTarget(ctx, t, cfg.Credentials, timeout)
 			if ep == nil {
 				results <- outcome{unreachable: t.addr()}
 				return
@@ -128,7 +123,7 @@ func Scan(ctx context.Context, cfg Config) (*Result, error) {
 	}
 
 	res := &Result{TargetsTried: len(targets)}
-	for i := 0; i < len(targets); i++ {
+	for range targets {
 		o := <-results
 		if o.ep != nil {
 			res.Endpoints = append(res.Endpoints, *o.ep)
@@ -153,7 +148,7 @@ func schemesFor(port int) []string {
 
 // probeTarget runs the full pipeline for one (host, port). Returns nil when
 // the target is not a reachable Redfish endpoint (dead TCP or no service root).
-func probeTarget(ctx context.Context, t target, creds []Credential, timeout time.Duration, runBMClib bool) *Endpoint {
+func probeTarget(ctx context.Context, t target, creds []Credential, timeout time.Duration) *Endpoint {
 	// Stage 1: cheap TCP dial to fail fast on dead hosts.
 	d := net.Dialer{Timeout: timeout}
 	conn, err := d.DialContext(ctx, "tcp", t.addr())
@@ -227,10 +222,6 @@ func probeTarget(ctx context.Context, t target, creds []Credential, timeout time
 		ep.WorkingCredentialIndex = i
 		ep.Systems = systems
 		ep.Notes = append(ep.Notes, notes...)
-		if runBMClib {
-			rep := bmc.EvaluateBMClib(ctx, endpointURL, c.Username, c.Password, timeout)
-			ep.BMClib = &rep
-		}
 		return ep
 	}
 

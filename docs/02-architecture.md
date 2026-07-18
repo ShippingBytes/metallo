@@ -196,14 +196,16 @@ type BMC interface {
 }
 ```
 
-- **Foundation: bmclib** (bmc-toolbox, Apache-2.0 — the library behind
-  Tinkerbell's Rufio: multi-driver Redfish/IPMI/vendor-API with runtime
-  compatibility probing, years of Equinix Metal production) + **per-vendor
-  overlays** for the divergent behaviors it doesn't cover — virtual-media
-  insertion payloads, boot-override persistence semantics, task-monitor
-  polling, session-auth oddities. Generic fixes go upstream; the curated
-  quirks data stays ours. (Phase 0 validates bmclib vs gofish-direct on real
-  hardware — see 04-build-vs-reuse.md §6 for the stewardship risk.)
+- **Split verdict from the Phase 0 spike (2026-07-18, see
+  docs/notes/phase0-bmclib.md): gofish-direct for the discovery/inventory data
+  path; bmclib only as a candidate for per-host *actions* (power, boot,
+  virtual media) pending real-hardware validation.** bmclib's host==one-system
+  model breaks on multi-system/aggregator endpoints, its inventory came back
+  empty against a compliant emulator, and v2.3.5 pins gofish v0.20 (blocking
+  gofish upgrades). Per-vendor overlays for divergent behaviors — virtual-media
+  insertion payloads, boot-override persistence, task-monitor polling,
+  session-auth oddities — sit on whichever client owns that path. Generic
+  fixes go upstream; the curated quirks data stays ours.
 - **Quirks records** keyed by (vendor, model, BMC fw range) selected
   automatically at discovery; stored as data, not code, so the matrix can ship
   updates faster than releases and accept community contributions.

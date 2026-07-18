@@ -12,6 +12,15 @@ Libraries: `github.com/bmc-toolbox/bmclib/v2 v2.3.5` (Apache-2.0),
 `internal/bmc/bmclib_eval.go` (`EvaluateBMClib`, runnable via
 `prospectd scan --bmclib`).
 
+> **Post-verdict (same day):** the bmclib dependency was removed from the tree
+> after the evaluation — beyond the verdict below, it also pulled MPL-2.0
+> transitive deps (hashicorp errwrap/go-multierror) that trip the license gate
+> (docs/04 §2 lists MPL as case-by-case, and a rejected dep doesn't earn the
+> case), and its gofish v0.20 pin blocked gofish upgrades. The runnable
+> evaluation code (`bmclib_eval.go` + `scan --bmclib`) is preserved at commit
+> `776b0fe` — check it out to reproduce, or to restart the action-path
+> evaluation on real hardware in Phase 2.
+
 ## TL;DR verdict
 
 - **Discovery scanner data path → gofish-direct. Reject bmclib here.** bmclib's

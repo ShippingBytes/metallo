@@ -39,7 +39,6 @@ func runScan(args []string, stdout, stderr io.Writer) error {
 	asJSON := fs.Bool("json", false, "emit full result structs as JSON")
 	timeout := fs.Duration("timeout", discovery.DefaultTimeout, "per-probe timeout")
 	concurrency := fs.Int("concurrency", 0, "max concurrent probes (0 = auto)")
-	bmclibEval := fs.Bool("bmclib", false, "also run the bmclib evaluation against each endpoint")
 
 	fs.Usage = func() {
 		fprintf(stderr, "Usage: prospectd scan --targets CIDR|host[:port] [--cred user:pass]...\n\n")
@@ -62,11 +61,10 @@ func runScan(args []string, stdout, stderr io.Writer) error {
 	defer stop()
 
 	res, err := discovery.Scan(ctx, discovery.Config{
-		Targets:       targets,
-		Credentials:   credentials,
-		Concurrency:   *concurrency,
-		Timeout:       *timeout,
-		RunBMClibEval: *bmclibEval,
+		Targets:     targets,
+		Credentials: credentials,
+		Concurrency: *concurrency,
+		Timeout:     *timeout,
 	})
 	if err != nil {
 		return err
@@ -142,12 +140,6 @@ func writeTable(w io.Writer, res *discovery.Result) {
 		}
 		for _, e := range ep.Errors {
 			fprintf(w, "  error [%s] %s\n", ep.Addr, e)
-		}
-		if ep.BMClib != nil {
-			fprintf(w, "  bmclib[%s] opened=%v power=%q err=%q\n", ep.Addr, ep.BMClib.Opened, ep.BMClib.PowerState, ep.BMClib.Err)
-			for _, n := range ep.BMClib.Notes {
-				fprintf(w, "    bmclib-note [%s] %s\n", ep.Addr, n)
-			}
 		}
 	}
 }

@@ -46,7 +46,7 @@ about which dependencies we may use. Decide before the repo goes public.
 
 | Concern | Reuse | License | Notes |
 |---|---|---|---|
-| **BMC abstraction / quirks** | **bmclib** (bmc-toolbox) | Apache-2.0 | **The big find.** Multi-driver (Redfish via gofish, IPMI, vendor APIs — iDRAC/iLO/SMC quirks) with runtime compatibility probing. Powers Tinkerbell's Rufio; years of Equinix Metal production behind it. Our §5 quirks layer becomes overlays + quirks-as-data **on top of bmclib**, not a from-scratch build on raw gofish. |
+| **BMC abstraction / quirks** | ~~bmclib~~ → **gofish-direct** for the discovery/inventory data path (Phase 0 verdict, 2026-07-18 — see docs/notes/phase0-bmclib.md) | Apache-2.0 / BSD-3 | bmclib's host==one-system model broke on multi-system endpoints, returned empty inventory vs a compliant emulator, pins gofish v0.20, and drags MPL-2.0 transitive deps (hashicorp errwrap/go-multierror) into the tree. **Removed from go.mod**; the runnable evaluation is preserved at commit 776b0fe. bmclib remains a *candidate for per-host action paths* (power/boot/virtual-media vendor quirks) to be re-evaluated on real hardware in Phase 2+. |
 | Redfish client | gofish (stmcginnis) | BSD-3 | Comes in under bmclib; also used directly for inventory walks bmclib doesn't cover. |
 | In-band hardware discovery | **ghw** (jaypipes) | Apache-2.0 | The Go answer to Chef's **Ohai** / Puppet's Facter: CPU/NUMA, memory, block, NIC, PCI/GPU (by PCI ID), BIOS/DMI — pure Go, ramdisk-friendly. |
 | SMART data | smart.go (anatol) | MIT | Pure Go SATA/SCSI/NVMe — no smartctl needed in ramdisk. |
