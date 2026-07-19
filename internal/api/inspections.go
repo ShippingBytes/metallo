@@ -8,6 +8,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/gianarb/prospect/internal/auth"
 	"github.com/gianarb/prospect/internal/inventory"
 	"github.com/gianarb/prospect/internal/store"
 )
@@ -49,6 +50,15 @@ func createInspectionHandler(cfg Config) http.HandlerFunc {
 		if m.SystemUUID == "" {
 			writeError(w, http.StatusBadRequest, "malformed manifest: system_uuid required")
 			return
+		}
+
+		// Audit summary: system uuid + fact counts, never raw manifest bytes.
+		if detail, mErr := json.Marshal(map[string]any{
+			"system_uuid": m.SystemUUID,
+			"disks":       len(m.Facts.Disks),
+			"nics":        len(m.Facts.NICs),
+		}); mErr == nil {
+			auth.SetAuditDetail(r.Context(), detail)
 		}
 
 		inv := inventory.New(cfg.Store)

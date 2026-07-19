@@ -23,6 +23,7 @@ type fakeStore struct {
 	hosts     map[uuid.UUID]store.Host
 	scans     map[uuid.UUID]store.Scan
 	snapshots map[uuid.UUID][]store.Snapshot // by host ID
+	audit     []store.AuditEntry
 
 	listHostsErr error
 	getHostErr   error
@@ -39,6 +40,40 @@ func newFakeStore() *fakeStore {
 		scans:     map[uuid.UUID]store.Scan{},
 		snapshots: map[uuid.UUID][]store.Snapshot{},
 	}
+}
+
+func (f *fakeStore) InsertAuditEntry(ctx context.Context, p store.InsertAuditEntryParams) (store.AuditEntry, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	e := store.AuditEntry{
+		ID:        uuid.New(),
+		At:        time.Now(),
+		Principal: p.Principal,
+		Role:      p.Role,
+		Method:    p.Method,
+		Path:      p.Path,
+		Status:    p.Status,
+		Detail:    p.Detail,
+	}
+	f.audit = append([]store.AuditEntry{e}, f.audit...) // newest first
+	return e, nil
+}
+
+func (f *fakeStore) ListAuditEntries(ctx context.Context, limit int) ([]store.AuditEntry, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if limit > len(f.audit) {
+		limit = len(f.audit)
+	}
+	return append([]store.AuditEntry(nil), f.audit[:limit]...), nil
+}
+
+func (f *fakeStore) CreateInspectionToken(ctx context.Context, plaintext, createdBy string, ttl time.Duration) (store.InspectionToken, error) {
+	return store.InspectionToken{ID: uuid.New(), CreatedBy: createdBy, ExpiresAt: time.Now().Add(ttl)}, nil
+}
+
+func (f *fakeStore) ConsumeInspectionToken(ctx context.Context, plaintext string) (store.InspectionToken, error) {
+	return store.InspectionToken{ID: uuid.New()}, nil
 }
 
 func (f *fakeStore) UpsertHost(ctx context.Context, p store.UpsertHostParams) (store.Host, error) {

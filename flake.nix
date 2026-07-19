@@ -61,6 +61,11 @@
             # --- local Postgres for store dev/tests (hack/dev/postgres.sh) ---
             pkgs.postgresql_16
 
+            # --- lab OIDC IdP for the auth path (hack/dev/dex.sh) ---
+            # dex is an OIDC provider (Apache-2.0); prospectd is a pure relying
+            # party against it. Two static lab users + a public PKCE client.
+            pkgs.dex-oidc
+
             # --- e2e lab: virtualization ---
             pkgs.qemu_kvm # qemu-system-<host-arch> + qemu-img (host arch only, smaller closure)
             pkgs.libvirt # virsh + session daemons (virtqemud/libvirtd auto-spawn on qemu:///session)

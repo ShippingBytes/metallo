@@ -125,9 +125,19 @@ kill -0 "${STUB_PID}" 2>/dev/null || die "manifest stub died (see ${STATE_DIR}/l
 SERVER_URL="http://10.0.2.2:${STUB_PORT}"
 log "manifest stub on 127.0.0.1:${STUB_PORT} (guest sees ${SERVER_URL})"
 
-# --- build the inspection ISO with the server baked in -----------------------
+# --- mint an inspection token ------------------------------------------------
+# Phase 1 security: POST /api/v1/inspections requires a single-use token in
+# X-Prospect-Token (docs/notes/inspection-contract.md). Against real prospectd
+# you would mint it via `POST /api/v1/inspection-tokens` (admin); this test
+# drives the manifest_stub, which only checks the header is *present*, so a
+# locally-generated random token is sufficient to exercise the ramdisk's
+# read-cmdline-and-send path end-to-end.
+INSPECT_TOKEN="e2e-$(head -c16 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+log "minted inspection token (${#INSPECT_TOKEN} chars) for X-Prospect-Token"
+
+# --- build the inspection ISO with the server + token baked in ---------------
 log "building inspection ISO (server=${SERVER_URL})"
-"${RAMDISK_DIR}/build-iso.sh" "${SERVER_URL}" "${ISO}" >> "${STATE_DIR}/log/build-iso.log" 2>&1 \
+"${RAMDISK_DIR}/build-iso.sh" "${SERVER_URL}" "${ISO}" "${INSPECT_TOKEN}" >> "${STATE_DIR}/log/build-iso.log" 2>&1 \
   || die "build-iso.sh failed (see ${STATE_DIR}/log/build-iso.log)"
 log "ISO built: ${ISO} ($(du -h "${ISO}" | cut -f1))"
 
@@ -230,6 +240,14 @@ if manifest_present; then
   { [ -n "${nnics}" ] && [ "${nnics}" -ge 1 ]; } 2>/dev/null \
     && record PASS "at least 1 nic" "${nnics} nic(s)" \
     || record FAIL "at least 1 nic" "got ${nnics}"
+
+  # The stub rejects a POST without X-Prospect-Token (401) — so a captured
+  # manifest already proves the header travelled; assert the stub logged it too.
+  if grep -q "X-Prospect-Token present" "${STATE_DIR}/log/manifest-stub.log" 2>/dev/null; then
+    record PASS "inspection token sent (X-Prospect-Token)" "header seen by stub"
+  else
+    record FAIL "inspection token sent (X-Prospect-Token)" "stub logged no token header"
+  fi
 fi
 
 # --- summary -----------------------------------------------------------------

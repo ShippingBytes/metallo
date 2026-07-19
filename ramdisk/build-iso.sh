@@ -2,7 +2,12 @@
 # build-iso.sh — assemble the Prospect inspection ramdisk as a UEFI-bootable
 # ISO for the e2e lab's QEMU/OVMF guests.
 #
-#   ramdisk/build-iso.sh <prospect.server-URL> [output.iso]
+#   ramdisk/build-iso.sh <prospect.server-URL> [output.iso] [inspection-token]
+#
+# The optional inspection token (or env PROSPECT_INSPECT_TOKEN) is baked into
+# the kernel cmdline as prospect.token=…; the ramdisk agent reads it and sends
+# it as X-Prospect-Token when POSTing the manifest (the single-use token that
+# authorizes POST /api/v1/inspections — docs/notes/inspection-contract.md).
 #
 # Produces an El-Torito hybrid ISO (GRUB EFI) containing:
 #   /boot/bzImage        nixpkgs stock kernel (6.x, virtio/AHCI as modules)
@@ -29,7 +34,8 @@ set -euo pipefail
 
 SERVER_URL="${1:-}"
 OUT_ISO="${2:-}"
-[ -n "${SERVER_URL}" ] || { echo "usage: build-iso.sh <prospect.server-URL> [output.iso]" >&2; exit 1; }
+INSPECT_TOKEN="${3:-${PROSPECT_INSPECT_TOKEN:-}}"
+[ -n "${SERVER_URL}" ] || { echo "usage: build-iso.sh <prospect.server-URL> [output.iso] [inspection-token]" >&2; exit 1; }
 
 RAMDISK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${RAMDISK_DIR}/.." && pwd)"
@@ -127,6 +133,14 @@ mkdir -p "${ISOTREE}/boot/grub"
 cp "${KERNEL}" "${ISOTREE}/boot/bzImage"
 cp "${WORK}/initrd.gz" "${ISOTREE}/boot/initrd.gz"
 
+# Bake the inspection token into the cmdline when supplied. It is a single-use,
+# short-TTL credential (not a long-lived secret), and the ISO is a throwaway
+# lab/boot artifact — but keep it off any shared/committed image.
+TOKEN_ARG=""
+if [ -n "${INSPECT_TOKEN}" ]; then
+  TOKEN_ARG=" prospect.token=${INSPECT_TOKEN}"
+fi
+
 cat > "${ISOTREE}/boot/grub/grub.cfg" <<EOF
 set timeout=0
 set default=0
@@ -140,12 +154,12 @@ menuentry "prospect-inspect" {
   # random.trust_cpu=on: initialize the crng from RDRAND where the CPU has
   # it — a tiny idle VM otherwise leaves getrandom(2) blocked (the agent also
   # credits jitter entropy itself as a fallback; see prospect-inspect).
-  linux /boot/bzImage console=tty0 console=${CONSOLE} random.trust_cpu=on prospect.server=${SERVER_URL} panic=10
+  linux /boot/bzImage console=tty0 console=${CONSOLE} random.trust_cpu=on prospect.server=${SERVER_URL}${TOKEN_ARG} panic=10
   initrd /boot/initrd.gz
 }
 EOF
 
-log "grub.cfg cmdline: prospect.server=${SERVER_URL} console=${CONSOLE}"
+log "grub.cfg cmdline: prospect.server=${SERVER_URL} console=${CONSOLE}${INSPECT_TOKEN:+ prospect.token=<${#INSPECT_TOKEN} chars>}"
 
 # --- 6. produce the hybrid ISO ---------------------------------------------
 log "running grub-mkrescue -> ${OUT_ISO}"

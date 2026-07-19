@@ -62,6 +62,44 @@ real hardware.
    a throwaway localhost HTTP server) succeeds — or is cleanly reported as
    unsupported by sushy. Media is ejected afterwards.
 
+## Auth (Phase 1 security)
+
+`e2e.sh` runs `prospectd` with **authentication enabled** (the default) against
+a local **dex** OIDC issuer started by `hack/dev/dex.sh` (issuer
+`http://127.0.0.1:5556`). dex is a pure IdP; prospectd is a relying party and
+never stores passwords (docs/02-architecture.md §6). Two static lab users:
+
+| user                 | password          | role   |
+|----------------------|-------------------|--------|
+| `admin@prospect.lab` | `prospect-admin`  | admin  |
+| `viewer@prospect.lab`| `prospect-viewer` | viewer |
+
+dex's static-password (local) connector emits **no groups claim**, so the lab
+maps roles by **email** (`--auth-admin-email` / `--auth-viewer-email`). The
+group→role path (`--auth-admin-group`/`--auth-viewer-group`, default
+`prospect-admins`/`prospect-viewers`) is the production mechanism and is
+covered by unit tests with signed-JWT fixtures (`internal/auth`).
+
+`e2e.sh` obtains bearer id_tokens via dex's **password grant** (curl) and
+asserts: unauthenticated `GET /api/v1/hosts` → 401; viewer `GET hosts` → 200
+but `POST /api/v1/scans` → 403; the admin discovery loop; `GET /api/v1/audit`
+(admin-only) shows the scan POST by `admin@prospect.lab`; and unauthenticated
+`GET /` → 302 `/login`. Manual dex control:
+
+```console
+$ hack/dev/dex.sh start|stop|status
+```
+
+### Inspection tokens
+
+`POST /api/v1/inspections` now requires a single-use token in `X-Prospect-Token`
+(docs/notes/inspection-contract.md). An admin mints one via
+`POST /api/v1/inspection-tokens`; `ramdisk/build-iso.sh <server> <iso> <token>`
+bakes it into the ISO cmdline as `prospect.token=`, and `prospect-inspect`
+sends it. `inspect-e2e.sh` mints a local token and passes it through;
+`manifest_stub.py` rejects a POST with no header (401) and asserts the header
+arrived.
+
 ## Implementation notes / caveats
 
 - **Session daemon**: scripts auto-start a per-user libvirt daemon

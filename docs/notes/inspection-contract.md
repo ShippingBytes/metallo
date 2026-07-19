@@ -5,8 +5,24 @@ implement exactly this; changes require editing this doc first.
 
 ## Endpoint
 
-`POST {server}/api/v1/inspections` — no auth in this spike (lab-only; a
-one-time inspection token is a known TODO before any real deployment).
+`POST {server}/api/v1/inspections` — authenticated by a **single-use
+inspection token** in the `X-Prospect-Token` header (Phase 1 security,
+docs/02-architecture.md §6). This replaces the earlier "no auth" spike TODO.
+
+- An admin mints a token: `POST /api/v1/inspection-tokens` → `201 {"token":
+  "<plaintext>", "expires_at": "RFC3339"}`. The plaintext is returned **once**
+  and never again; the server stores only its SHA-256 hash. Default TTL 1h;
+  override with `{"ttl_seconds": N}` in the request body.
+- The token is baked into the inspection ISO's kernel cmdline as
+  `prospect.token=<plaintext>` (ramdisk/build-iso.sh); the ramdisk agent
+  (`prospect-inspect`) reads it alongside `prospect.server=` and sends it as
+  `X-Prospect-Token` when POSTing the manifest.
+- The server validates it: **valid + unexpired + unused** → proceed and mark it
+  used (single-use, atomic); otherwise **`401`**. A missing header is also
+  `401`. The check is independent of OIDC — the ramdisk carries no user
+  identity — and the successful call is audited under the token's creator.
+- Under `--auth=disabled` the token check is skipped (lab escape hatch), like
+  the rest of the API.
 
 ## Request body
 
@@ -41,6 +57,8 @@ Redfish/DMTF terms where they exist (docs/04 §3).
 - `202 {"snapshot_id": "..."}` — stored as a new versioned row in
   `hardware_snapshots`; host state `discovered` → `inspected`; summary facts
   denormalized onto the host row.
+- `401 {"error": "..."}` — missing, invalid, expired, or already-used
+  inspection token. Checked before the body is processed.
 - `404 {"error": "unknown system_uuid"}` — manifest from a host we've never
   discovered; not stored.
 - `400` malformed / wrong schema_version.
@@ -50,3 +68,4 @@ Redfish/DMTF terms where they exist (docs/04 §3).
 The ramdisk agent reads the server URL from the kernel cmdline
 (`prospect.server=http://10.0.2.2:PORT`), baked into the ISO's bootloader
 config at build time. (10.0.2.2 = host as seen from QEMU user-mode/slirp nets.)
+The inspection token travels the same way (`prospect.token=<plaintext>`).

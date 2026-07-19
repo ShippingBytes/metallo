@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/gianarb/prospect/internal/auth"
 	"github.com/gianarb/prospect/internal/store"
 )
 
@@ -111,6 +112,17 @@ func StartScan(ctx context.Context, cfg Config, targets []string, creds []Creden
 	scan, err := cfg.Store.CreateScan(ctx, targets)
 	if err != nil {
 		return store.Scan{}, fmt.Errorf("creating scan: %w", err)
+	}
+
+	// Audit summary for this mutating call: aggregate counts only, never the
+	// target strings or credential values (docs/02-architecture.md §6). Shared
+	// by the JSON API and the htmx UI, both of which funnel through here.
+	if detail, mErr := json.Marshal(map[string]any{
+		"scan_id":     scan.ID,
+		"targets":     len(targets),
+		"credentials": len(creds),
+	}); mErr == nil {
+		auth.SetAuditDetail(ctx, detail)
 	}
 
 	runner := cfg.Runner

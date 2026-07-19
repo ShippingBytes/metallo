@@ -28,6 +28,16 @@ def make_handler(out_path):
             if self.path.rstrip("/") != "/api/v1/inspections":
                 self.send_error(404, "unknown path")
                 return
+            # Phase 1 security: POST /api/v1/inspections requires an inspection
+            # token. The real server validates it (single-use, hashed); this
+            # stub only checks the header is present — enough to prove the
+            # ramdisk agent baked prospect.token= in and sent X-Prospect-Token.
+            token = self.headers.get("X-Prospect-Token", "")
+            if not token:
+                sys.stderr.write("[manifest-stub] rejected: no X-Prospect-Token\n")
+                self.send_error(401, "inspection token required")
+                return
+            sys.stderr.write("[manifest-stub] X-Prospect-Token present (%d chars)\n" % len(token))
             length = int(self.headers.get("Content-Length", 0))
             body = self.rfile.read(length) if length else b""
             try:

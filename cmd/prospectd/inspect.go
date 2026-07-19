@@ -35,6 +35,7 @@ func runInspect(args []string, stdout, stderr io.Writer) error {
 	cred := fs.String("cred", "admin:prospect0", "BMC credential user:pass")
 	system := fs.String("system", "", "target System Redfish Id or SMBIOS UUID (required)")
 	isoURL := fs.String("iso-url", "", "ramdisk ISO URL the BMC will fetch (required)")
+	token := fs.String("token", "", "inspection token baked into the ISO (for the operator's record; the ramdisk reads it from its own cmdline and sends X-Prospect-Token)")
 	insecure := fs.Bool("insecure", false, "skip TLS verification (BMCs ship self-signed certs)")
 	wait := fs.Bool("wait", false, "poll power state until the guest powers itself off")
 	timeout := fs.Duration("timeout", 10*time.Minute, "overall --wait timeout")
@@ -80,6 +81,9 @@ func runInspect(args []string, stdout, stderr io.Writer) error {
 	defer conn.Close()
 
 	fprintf(stdout, "inspect: target system %s via %s\n", *system, endpointURL)
+	if *token != "" {
+		fprintf(stdout, "inspect: ISO carries an inspection token (%d chars) for POST /api/v1/inspections\n", len(*token))
+	}
 
 	// 1. Insert the ramdisk ISO as virtual media.
 	if err := conn.InsertVirtualMedia(ctx, *system, *isoURL); err != nil {

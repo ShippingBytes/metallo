@@ -312,3 +312,101 @@ func TestIntegrationStoreLifecycle(t *testing.T) {
 func strPtrTest(s string) *string { return &s }
 
 func badUUID() (u [16]byte) { return } // zero UUID; valid shape, unlikely to exist
+
+// TestIntegrationInspectionTokenLifecycle exercises the single-use / expiry /
+// constant-time-accept path of inspection tokens against a real Postgres. It
+// SKIPs unless PROSPECT_TEST_DB_URL is set (see hack/dev/test-db.sh).
+func TestIntegrationInspectionTokenLifecycle(t *testing.T) {
+	dsn := os.Getenv("PROSPECT_TEST_DB_URL")
+	if dsn == "" {
+		t.Skip("PROSPECT_TEST_DB_URL not set; skipping inspection-token integration test")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	st, err := New(ctx, dsn)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	t.Cleanup(st.Close)
+
+	// Mint a token; the plaintext is chosen by the caller and only its hash is
+	// stored. A fresh, unexpired token consumes exactly once.
+	plaintext := "unit-token-" + time.Now().Format("150405.000000000")
+	tok, err := st.CreateInspectionToken(ctx, plaintext, "admin@prospect.lab", time.Hour)
+	if err != nil {
+		t.Fatalf("CreateInspectionToken: %v", err)
+	}
+	if tok.CreatedBy != "admin@prospect.lab" || tok.UsedAt != nil {
+		t.Fatalf("new token = %+v, want created_by set and used_at nil", tok)
+	}
+
+	used, err := st.ConsumeInspectionToken(ctx, plaintext)
+	if err != nil {
+		t.Fatalf("ConsumeInspectionToken (first use): %v", err)
+	}
+	if used.ID != tok.ID {
+		t.Fatalf("consumed token id = %v, want %v", used.ID, tok.ID)
+	}
+
+	// Single-use: a second consume of the same plaintext is rejected.
+	if _, err := st.ConsumeInspectionToken(ctx, plaintext); err != ErrTokenInvalid {
+		t.Fatalf("second consume: err = %v, want ErrTokenInvalid", err)
+	}
+
+	// Unknown token is rejected (and indistinguishable from spent/expired).
+	if _, err := st.ConsumeInspectionToken(ctx, "no-such-token"); err != ErrTokenInvalid {
+		t.Fatalf("unknown token: err = %v, want ErrTokenInvalid", err)
+	}
+
+	// Expired token: minted with a negative TTL, cannot be consumed.
+	expiredPlain := "expired-token-" + time.Now().Format("150405.000000000")
+	if _, err := st.CreateInspectionToken(ctx, expiredPlain, "admin@prospect.lab", -time.Minute); err != nil {
+		t.Fatalf("CreateInspectionToken (expired): %v", err)
+	}
+	if _, err := st.ConsumeInspectionToken(ctx, expiredPlain); err != ErrTokenInvalid {
+		t.Fatalf("expired token consume: err = %v, want ErrTokenInvalid", err)
+	}
+}
+
+// TestIntegrationAuditLog exercises the append-only audit writes and the
+// newest-first, limited read. SKIPs unless PROSPECT_TEST_DB_URL is set.
+func TestIntegrationAuditLog(t *testing.T) {
+	dsn := os.Getenv("PROSPECT_TEST_DB_URL")
+	if dsn == "" {
+		t.Skip("PROSPECT_TEST_DB_URL not set; skipping audit integration test")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	st, err := New(ctx, dsn)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	t.Cleanup(st.Close)
+
+	for i, path := range []string{"/api/v1/scans", "/api/v1/inspection-tokens"} {
+		if _, err := st.InsertAuditEntry(ctx, InsertAuditEntryParams{
+			Principal: "admin@prospect.lab",
+			Role:      "admin",
+			Method:    "POST",
+			Path:      path,
+			Status:    201,
+			Detail:    []byte(`{"n":` + string(rune('0'+i)) + `}`),
+		}); err != nil {
+			t.Fatalf("InsertAuditEntry: %v", err)
+		}
+	}
+
+	entries, err := st.ListAuditEntries(ctx, 1)
+	if err != nil {
+		t.Fatalf("ListAuditEntries: %v", err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("limit=1 returned %d entries, want 1", len(entries))
+	}
+	// Newest first: the last inserted path is the inspection-tokens one.
+	if entries[0].Path != "/api/v1/inspection-tokens" {
+		t.Fatalf("newest entry path = %q, want /api/v1/inspection-tokens", entries[0].Path)
+	}
+}

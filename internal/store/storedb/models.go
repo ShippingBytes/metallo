@@ -8,6 +8,17 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type AuditEntry struct {
+	ID        pgtype.UUID        `json:"id"`
+	At        pgtype.Timestamptz `json:"at"`
+	Principal string             `json:"principal"`
+	Role      string             `json:"role"`
+	Method    string             `json:"method"`
+	Path      string             `json:"path"`
+	Status    int32              `json:"status"`
+	Detail    []byte             `json:"detail"`
+}
+
 type HardwareSnapshot struct {
 	ID            pgtype.UUID        `json:"id"`
 	HostID        pgtype.UUID        `json:"host_id"`
@@ -39,6 +50,15 @@ type Host struct {
 	NicCount       *int32             `json:"nic_count"`
 	GpuCount       *int32             `json:"gpu_count"`
 	InspectedAt    pgtype.Timestamptz `json:"inspected_at"`
+}
+
+type InspectionToken struct {
+	ID        pgtype.UUID        `json:"id"`
+	TokenHash []byte             `json:"token_hash"`
+	CreatedBy string             `json:"created_by"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
+	UsedAt    pgtype.Timestamptz `json:"used_at"`
 }
 
 type Scan struct {

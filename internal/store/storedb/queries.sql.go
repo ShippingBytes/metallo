@@ -11,6 +11,59 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const consumeInspectionToken = `-- name: ConsumeInspectionToken :one
+UPDATE inspection_tokens SET used_at = now()
+WHERE token_hash = $1
+  AND used_at IS NULL
+  AND expires_at > now()
+RETURNING id, token_hash, created_by, created_at, expires_at, used_at
+`
+
+// Atomic single-use: mark the token used only if it exists, is unexpired, and
+// has not been used before. No row returned => the token is invalid, expired,
+// or already spent. The WHERE clause makes concurrent double-spend impossible.
+func (q *Queries) ConsumeInspectionToken(ctx context.Context, tokenHash []byte) (InspectionToken, error) {
+	row := q.db.QueryRow(ctx, consumeInspectionToken, tokenHash)
+	var i InspectionToken
+	err := row.Scan(
+		&i.ID,
+		&i.TokenHash,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.UsedAt,
+	)
+	return i, err
+}
+
+const createInspectionToken = `-- name: CreateInspectionToken :one
+INSERT INTO inspection_tokens (token_hash, created_by, expires_at)
+VALUES ($1, $2, $3)
+RETURNING id, token_hash, created_by, created_at, expires_at, used_at
+`
+
+type CreateInspectionTokenParams struct {
+	TokenHash []byte             `json:"token_hash"`
+	CreatedBy string             `json:"created_by"`
+	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
+}
+
+// Store only the SHA-256 hash; the plaintext is returned to the caller once
+// and never persisted.
+func (q *Queries) CreateInspectionToken(ctx context.Context, arg CreateInspectionTokenParams) (InspectionToken, error) {
+	row := q.db.QueryRow(ctx, createInspectionToken, arg.TokenHash, arg.CreatedBy, arg.ExpiresAt)
+	var i InspectionToken
+	err := row.Scan(
+		&i.ID,
+		&i.TokenHash,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.UsedAt,
+	)
+	return i, err
+}
+
 const createScan = `-- name: CreateScan :one
 INSERT INTO scans (targets) VALUES ($1)
 RETURNING id, targets, status, found_endpoints, found_systems, error, started_at, finished_at
@@ -181,6 +234,46 @@ func (q *Queries) GetScan(ctx context.Context, id pgtype.UUID) (Scan, error) {
 	return i, err
 }
 
+const insertAuditEntry = `-- name: InsertAuditEntry :one
+INSERT INTO audit_entries (principal, role, method, path, status, detail)
+VALUES ($1, $2, $3, $4, $5, $6)
+RETURNING id, at, principal, role, method, path, status, detail
+`
+
+type InsertAuditEntryParams struct {
+	Principal string `json:"principal"`
+	Role      string `json:"role"`
+	Method    string `json:"method"`
+	Path      string `json:"path"`
+	Status    int32  `json:"status"`
+	Detail    []byte `json:"detail"`
+}
+
+// Append-only: the RBAC-chokepoint audit middleware calls this for every
+// mutating request and for login/logout (docs/02-architecture.md §6).
+func (q *Queries) InsertAuditEntry(ctx context.Context, arg InsertAuditEntryParams) (AuditEntry, error) {
+	row := q.db.QueryRow(ctx, insertAuditEntry,
+		arg.Principal,
+		arg.Role,
+		arg.Method,
+		arg.Path,
+		arg.Status,
+		arg.Detail,
+	)
+	var i AuditEntry
+	err := row.Scan(
+		&i.ID,
+		&i.At,
+		&i.Principal,
+		&i.Role,
+		&i.Method,
+		&i.Path,
+		&i.Status,
+		&i.Detail,
+	)
+	return i, err
+}
+
 const insertSnapshot = `-- name: InsertSnapshot :one
 INSERT INTO hardware_snapshots (host_id, schema_version, manifest)
 VALUES ($1, $2, $3)
@@ -204,6 +297,40 @@ func (q *Queries) InsertSnapshot(ctx context.Context, arg InsertSnapshotParams) 
 		&i.Manifest,
 	)
 	return i, err
+}
+
+const listAuditEntries = `-- name: ListAuditEntries :many
+SELECT id, at, principal, role, method, path, status, detail FROM audit_entries ORDER BY at DESC LIMIT $1
+`
+
+// Newest first, capped by @lim, for GET /api/v1/audit (admin only).
+func (q *Queries) ListAuditEntries(ctx context.Context, lim int32) ([]AuditEntry, error) {
+	rows, err := q.db.Query(ctx, listAuditEntries, lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AuditEntry
+	for rows.Next() {
+		var i AuditEntry
+		if err := rows.Scan(
+			&i.ID,
+			&i.At,
+			&i.Principal,
+			&i.Role,
+			&i.Method,
+			&i.Path,
+			&i.Status,
+			&i.Detail,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listHosts = `-- name: ListHosts :many

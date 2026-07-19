@@ -6,6 +6,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+
+	"github.com/gianarb/prospect/internal/auth"
 )
 
 // Config carries the values route handlers need at registration time.
@@ -35,6 +37,12 @@ type Config struct {
 	// first; everything else falls through to this handler. Left nil (e.g.
 	// in agent mode or tests), unmatched routes 404 as before.
 	UI http.Handler
+	// Auth, when non-nil, installs the single RBAC chokepoint + audit
+	// middleware (docs/02-architecture.md §6) over the API and UI, mounts the
+	// OIDC login/callback/logout endpoints, and gates POST
+	// /api/v1/inspections on an inspection token. Left nil (tests), the API
+	// is served open — cmd/prospectd always sets it (auth on by default).
+	Auth *auth.Authenticator
 }
 
 // Router builds the top-level chi.Router for prospectd. cmd/prospectd
@@ -51,25 +59,54 @@ func Router(cfg Config) http.Handler {
 	r.Use(middleware.Recoverer)
 	r.Use(requestLogger(logger))
 
+	// Always-open: liveness/version stay unauthenticated (docs task).
 	r.Get("/healthz", healthzHandler(cfg))
 	r.Get("/version", versionHandler(cfg))
 
-	r.Route("/api/v1", func(r chi.Router) {
-		r.Get("/hosts", listHostsHandler(cfg))
-		r.Get("/hosts/{id}", getHostHandler(cfg))
-		r.Get("/hosts/{id}/snapshots", listHostSnapshotsHandler(cfg))
-		r.Get("/scans", listScansHandler(cfg))
-		r.Get("/scans/{id}", getScanHandler(cfg))
-		r.Post("/scans", createScanHandler(cfg))
-		r.Post("/inspections", createInspectionHandler(cfg))
+	// OIDC browser flow endpoints (themselves unauthenticated).
+	if cfg.Auth != nil {
+		r.Get("/login", cfg.Auth.LoginHandler())
+		r.Get("/callback", cfg.Auth.CallbackHandler(cfg.Store))
+		r.Get("/logout", cfg.Auth.LogoutHandler(cfg.Store))
+		r.Post("/logout", cfg.Auth.LogoutHandler(cfg.Store))
+	}
+
+	// POST /api/v1/inspections is gated by a single-use inspection token, not
+	// OIDC (the ramdisk agent has no user identity), so it sits in its own
+	// group with the token middleware — but is still audited.
+	r.Group(func(r chi.Router) {
+		if cfg.Auth != nil {
+			r.Use(cfg.Auth.InspectionTokenMiddleware(cfg.Store))
+			r.Use(cfg.Auth.AuditMiddleware(cfg.Store))
+		}
+		r.Post("/api/v1/inspections", createInspectionHandler(cfg))
 	})
 
-	if cfg.UI != nil {
-		// Mount at "/" so the UI owns every path not claimed by a more
-		// specific route above. chi matches static segments before this
-		// wildcard, so the API surface keeps priority.
-		r.Mount("/", cfg.UI)
-	}
+	// Everything else flows through the one RBAC chokepoint + audit.
+	r.Group(func(r chi.Router) {
+		if cfg.Auth != nil {
+			r.Use(cfg.Auth.Middleware)
+			r.Use(cfg.Auth.AuditMiddleware(cfg.Store))
+		}
+
+		r.Route("/api/v1", func(r chi.Router) {
+			r.Get("/hosts", listHostsHandler(cfg))
+			r.Get("/hosts/{id}", getHostHandler(cfg))
+			r.Get("/hosts/{id}/snapshots", listHostSnapshotsHandler(cfg))
+			r.Get("/scans", listScansHandler(cfg))
+			r.Get("/scans/{id}", getScanHandler(cfg))
+			r.Post("/scans", createScanHandler(cfg))
+			r.Get("/audit", listAuditHandler(cfg))
+			r.Post("/inspection-tokens", createInspectionTokenHandler(cfg))
+		})
+
+		if cfg.UI != nil {
+			// Mount at "/" so the UI owns every path not claimed by a more
+			// specific route above. chi matches static segments before this
+			// wildcard, so the API surface keeps priority.
+			r.Mount("/", cfg.UI)
+		}
+	})
 
 	return r
 }

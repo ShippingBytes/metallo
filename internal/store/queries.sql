@@ -84,3 +84,31 @@ SELECT * FROM hardware_snapshots WHERE host_id = @host_id ORDER BY taken_at DESC
 
 -- name: GetLatestSnapshot :one
 SELECT * FROM hardware_snapshots WHERE host_id = @host_id ORDER BY taken_at DESC LIMIT 1;
+
+-- name: InsertAuditEntry :one
+-- Append-only: the RBAC-chokepoint audit middleware calls this for every
+-- mutating request and for login/logout (docs/02-architecture.md §6).
+INSERT INTO audit_entries (principal, role, method, path, status, detail)
+VALUES (@principal, @role, @method, @path, @status, @detail)
+RETURNING *;
+
+-- name: ListAuditEntries :many
+-- Newest first, capped by @lim, for GET /api/v1/audit (admin only).
+SELECT * FROM audit_entries ORDER BY at DESC LIMIT @lim;
+
+-- name: CreateInspectionToken :one
+-- Store only the SHA-256 hash; the plaintext is returned to the caller once
+-- and never persisted.
+INSERT INTO inspection_tokens (token_hash, created_by, expires_at)
+VALUES (@token_hash, @created_by, @expires_at)
+RETURNING *;
+
+-- name: ConsumeInspectionToken :one
+-- Atomic single-use: mark the token used only if it exists, is unexpired, and
+-- has not been used before. No row returned => the token is invalid, expired,
+-- or already spent. The WHERE clause makes concurrent double-spend impossible.
+UPDATE inspection_tokens SET used_at = now()
+WHERE token_hash = @token_hash
+  AND used_at IS NULL
+  AND expires_at > now()
+RETURNING *;

@@ -118,6 +118,21 @@ func (f *fakeStore) ListSnapshotsByHost(ctx context.Context, hostID uuid.UUID) (
 	return f.snapshots[hostID], nil
 }
 
+// Phase 1 security methods — unused by the UI itself, present so *fakeStore
+// still satisfies api.Store after the interface grew.
+func (f *fakeStore) InsertAuditEntry(ctx context.Context, p store.InsertAuditEntryParams) (store.AuditEntry, error) {
+	return store.AuditEntry{}, nil
+}
+func (f *fakeStore) ListAuditEntries(ctx context.Context, limit int) ([]store.AuditEntry, error) {
+	return nil, nil
+}
+func (f *fakeStore) CreateInspectionToken(ctx context.Context, plaintext, createdBy string, ttl time.Duration) (store.InspectionToken, error) {
+	return store.InspectionToken{}, nil
+}
+func (f *fakeStore) ConsumeInspectionToken(ctx context.Context, plaintext string) (store.InspectionToken, error) {
+	return store.InspectionToken{}, nil
+}
+
 func TestIndexRendersHostsTableWithFactColumns(t *testing.T) {
 	fs := newFakeStore()
 	uninspected := uuid.New()

@@ -15,10 +15,12 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/gianarb/prospect/internal/api"
+	"github.com/gianarb/prospect/internal/auth"
 	"github.com/gianarb/prospect/internal/discovery"
 	"github.com/gianarb/prospect/internal/inventory"
 	"github.com/gianarb/prospect/internal/store"
@@ -54,6 +56,35 @@ func redactDSN(dsn string) string {
 		}
 	}
 	return u.Redacted()
+}
+
+// defaultRedirectURL returns explicit if set, otherwise derives the OIDC
+// callback URL from the HTTP listen address (":8420" -> 127.0.0.1:8420). The
+// derived URL must match a redirect URI registered with the issuer.
+func defaultRedirectURL(explicit, listen string) string {
+	if explicit != "" {
+		return explicit
+	}
+	host := listen
+	if strings.HasPrefix(host, ":") {
+		host = "127.0.0.1" + host
+	}
+	return "http://" + host + "/callback"
+}
+
+// splitCSV splits a comma-separated flag value into trimmed, non-empty items.
+func splitCSV(s string) []string {
+	if strings.TrimSpace(s) == "" {
+		return nil
+	}
+	parts := strings.Split(s, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // validModes are the accepted values for --mode.
@@ -99,12 +130,42 @@ func run(args []string, stdout *os.File) error {
 		"Postgres connection URL (env PROSPECT_DB_URL)")
 	scanTimeout := fs.Duration("scan-timeout", discovery.DefaultTimeout, "per-probe scan timeout")
 
+	// --- auth (docs/02-architecture.md §6): OIDC RP, enabled by default ---
+	authMode := fs.String("auth", envOr("PROSPECT_AUTH", "enabled"),
+		"authentication: enabled|disabled (env PROSPECT_AUTH). disabled = everyone is an anonymous admin (lab only)")
+	oidcIssuer := fs.String("oidc-issuer", envOr("PROSPECT_OIDC_ISSUER", ""),
+		"OIDC issuer URL (env PROSPECT_OIDC_ISSUER); required when auth is enabled")
+	oidcClientID := fs.String("oidc-client-id", envOr("PROSPECT_OIDC_CLIENT_ID", "prospect-ui"),
+		"OIDC public client id (env PROSPECT_OIDC_CLIENT_ID)")
+	oidcClientSecret := fs.String("oidc-client-secret", envOr("PROSPECT_OIDC_CLIENT_SECRET", ""),
+		"OIDC client secret (env PROSPECT_OIDC_CLIENT_SECRET); empty for a public PKCE client")
+	oidcRedirectURL := fs.String("oidc-redirect-url", envOr("PROSPECT_OIDC_REDIRECT_URL", ""),
+		"OIDC callback URL (env PROSPECT_OIDC_REDIRECT_URL); defaults to http://<listen>/callback")
+	adminGroup := fs.String("auth-admin-group", envOr("PROSPECT_AUTH_ADMIN_GROUP", "prospect-admins"),
+		"OIDC group mapped to the admin role (env PROSPECT_AUTH_ADMIN_GROUP)")
+	viewerGroup := fs.String("auth-viewer-group", envOr("PROSPECT_AUTH_VIEWER_GROUP", "prospect-viewers"),
+		"OIDC group mapped to the viewer role (env PROSPECT_AUTH_VIEWER_GROUP)")
+	adminEmails := fs.String("auth-admin-email", envOr("PROSPECT_AUTH_ADMIN_EMAIL", ""),
+		"comma-separated emails mapped to admin (env PROSPECT_AUTH_ADMIN_EMAIL); for IdPs whose users carry no groups (e.g. dex static passwords)")
+	viewerEmails := fs.String("auth-viewer-email", envOr("PROSPECT_AUTH_VIEWER_EMAIL", ""),
+		"comma-separated emails mapped to viewer (env PROSPECT_AUTH_VIEWER_EMAIL)")
+	secureCookies := fs.Bool("auth-secure-cookies", envOr("PROSPECT_AUTH_SECURE_COOKIES", "") == "true",
+		"set Secure on session cookies (env PROSPECT_AUTH_SECURE_COOKIES=true); enable behind TLS")
+
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 
 	if !validModes[*mode] {
 		return fmt.Errorf("invalid --mode %q: must be one of server, agent, all", *mode)
+	}
+
+	if *authMode != "enabled" && *authMode != "disabled" {
+		return fmt.Errorf("invalid --auth %q: must be enabled or disabled", *authMode)
+	}
+	authDisabled := *authMode == "disabled"
+	if !authDisabled && *oidcIssuer == "" && modeNeedsStore(*mode) {
+		return fmt.Errorf("auth is enabled but --oidc-issuer is unset: set --oidc-issuer/PROSPECT_OIDC_ISSUER, or pass --auth=disabled for a lab")
 	}
 
 	level, err := parseLogLevel(*logLevel)
@@ -149,6 +210,35 @@ func run(args []string, stdout *os.File) error {
 		cfg.Store = st
 		cfg.Runner = &scanRunner{inv: inv, logger: logger, timeout: *scanTimeout}
 		cfg.UI = ui.Handler(cfg)
+
+		authCtx, authCancel := context.WithTimeout(context.Background(), 30*time.Second)
+		authn, err := auth.New(authCtx, auth.Config{
+			Disabled:     authDisabled,
+			Issuer:       *oidcIssuer,
+			ClientID:     *oidcClientID,
+			ClientSecret: *oidcClientSecret,
+			RedirectURL:  defaultRedirectURL(*oidcRedirectURL, *listen),
+			Roles: auth.RoleMapper{
+				AdminGroup:   *adminGroup,
+				ViewerGroup:  *viewerGroup,
+				AdminEmails:  splitCSV(*adminEmails),
+				ViewerEmails: splitCSV(*viewerEmails),
+			},
+			AdminPaths:    []string{"/api/v1/audit"},
+			SessionKey:    os.Getenv("PROSPECT_SESSION_KEY"),
+			SecureCookies: *secureCookies,
+			Logger:        logger,
+		})
+		authCancel()
+		if err != nil {
+			return err
+		}
+		cfg.Auth = authn
+		logger.Info("auth configured",
+			slog.Bool("enabled", authn.Enabled()),
+			slog.String("issuer", *oidcIssuer),
+			slog.String("client_id", *oidcClientID),
+		)
 	}
 
 	handler := api.Router(cfg)

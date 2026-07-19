@@ -39,6 +39,7 @@ import (
 func main() {
 	fs := flag.NewFlagSet("prospect-inspect", flag.ContinueOnError)
 	serverFlag := fs.String("server", "", "manifest POST target base URL (overrides env/cmdline; dev use)")
+	tokenFlag := fs.String("token", "", "inspection token for X-Prospect-Token (overrides env/cmdline; dev use)")
 	collectOnly := fs.Bool("collect-only", false, "collect and print the manifest, do not POST or power off (dev use)")
 	noPower := fs.Bool("no-poweroff", false, "never power off, even when running as init (dev use)")
 	// As init the kernel may hand us cmdline tokens as argv; ignore parse
@@ -77,6 +78,7 @@ func main() {
 	logf("manifest:\n%s", pretty)
 
 	server := resolveServer(*serverFlag, logf)
+	token := resolveToken(*tokenFlag, logf)
 
 	switch {
 	case *collectOnly:
@@ -84,7 +86,7 @@ func main() {
 	case server == "":
 		logf("no prospect.server configured: manifest not posted")
 	default:
-		if err := postManifest(server, manifest, logf); err != nil {
+		if err := postManifest(server, token, manifest, logf); err != nil {
 			logf("POST failed after retries: %v", err)
 		} else {
 			logf("manifest accepted by %s", server)
@@ -121,6 +123,25 @@ func resolveServer(flagVal string, logf func(string, ...any)) string {
 	return ""
 }
 
+// resolveToken determines the inspection token to present in X-Prospect-Token,
+// in priority order: --token flag, PROSPECT_TOKEN env, then prospect.token= on
+// the kernel cmdline (baked into the ISO at build time, alongside
+// prospect.server). Empty when the deployment runs without inspection tokens
+// (e.g. --auth=disabled server).
+func resolveToken(flagVal string, logf func(string, ...any)) string {
+	if flagVal != "" {
+		return flagVal
+	}
+	if env := os.Getenv("PROSPECT_TOKEN"); env != "" {
+		return env
+	}
+	if v := cmdlineValue("prospect.token"); v != "" {
+		logf("inspection token present on kernel cmdline (%d chars)", len(v))
+		return v
+	}
+	return ""
+}
+
 // cmdlineValue extracts key=value from /proc/cmdline (space-separated tokens).
 func cmdlineValue(key string) string {
 	b, err := os.ReadFile("/proc/cmdline")
@@ -137,9 +158,11 @@ func cmdlineValue(key string) string {
 
 // postManifest POSTs the manifest to {server}/api/v1/inspections, retrying
 // with capped exponential backoff for up to ~60s total. It treats any 2xx as
-// success; a 4xx (e.g. 404 unknown system, 400 bad schema) is terminal and
-// not retried, since retrying cannot change the outcome.
-func postManifest(server string, m Manifest, logf func(string, ...any)) error {
+// success; a 4xx (e.g. 401 bad/expired token, 404 unknown system, 400 bad
+// schema) is terminal and not retried, since retrying cannot change the
+// outcome. token, when non-empty, is sent as X-Prospect-Token — the single-use
+// inspection token that authorizes this POST (docs/notes/inspection-contract.md).
+func postManifest(server, token string, m Manifest, logf func(string, ...any)) error {
 	url := server + "/api/v1/inspections"
 	body, err := json.Marshal(m)
 	if err != nil {
@@ -153,7 +176,7 @@ func postManifest(server string, m Manifest, logf func(string, ...any)) error {
 
 	for {
 		attempt++
-		code, respBody, err := postOnce(client, url, body)
+		code, respBody, err := postOnce(client, url, token, body)
 		switch {
 		case err != nil:
 			logf("POST attempt %d: %v", attempt, err)
@@ -176,12 +199,15 @@ func postManifest(server string, m Manifest, logf func(string, ...any)) error {
 	}
 }
 
-func postOnce(client *http.Client, url string, body []byte) (int, string, error) {
+func postOnce(client *http.Client, url, token string, body []byte) (int, string, error) {
 	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		return 0, "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		req.Header.Set("X-Prospect-Token", token)
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return 0, "", err

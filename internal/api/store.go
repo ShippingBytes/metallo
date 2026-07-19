@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -29,6 +30,15 @@ type Store interface {
 	InsertSnapshot(ctx context.Context, p store.InsertSnapshotParams) (store.Snapshot, error)
 	UpdateHostFacts(ctx context.Context, p store.UpdateHostFactsParams) (store.Host, error)
 	ListSnapshotsByHost(ctx context.Context, hostID uuid.UUID) ([]store.Snapshot, error)
+
+	// Phase 1 security (docs/02-architecture.md §6). These methods also make
+	// the concrete *store.Store satisfy auth.AuditStore and
+	// auth.InspectionTokenStore structurally, so cfg.Store can be passed
+	// straight to the auth middleware constructors.
+	InsertAuditEntry(ctx context.Context, p store.InsertAuditEntryParams) (store.AuditEntry, error)
+	ListAuditEntries(ctx context.Context, limit int) ([]store.AuditEntry, error)
+	CreateInspectionToken(ctx context.Context, plaintext, createdBy string, ttl time.Duration) (store.InspectionToken, error)
+	ConsumeInspectionToken(ctx context.Context, plaintext string) (store.InspectionToken, error)
 }
 
 // Credential is a BMC credential candidate submitted with a scan request.
