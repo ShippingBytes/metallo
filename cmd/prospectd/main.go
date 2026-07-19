@@ -23,6 +23,7 @@ import (
 	"github.com/gianarb/prospect/internal/auth"
 	"github.com/gianarb/prospect/internal/discovery"
 	"github.com/gianarb/prospect/internal/inventory"
+	"github.com/gianarb/prospect/internal/observability"
 	"github.com/gianarb/prospect/internal/store"
 	"github.com/gianarb/prospect/internal/ui"
 	"github.com/gianarb/prospect/internal/version"
@@ -192,10 +193,45 @@ func run(args []string, stdout *os.File) error {
 		Logger:  logger,
 	}
 
+	// obs is non-nil only in server/all mode (see below): it backs the HTTP
+	// tracing middleware, the /metrics endpoint, and the scan counters that
+	// scanRunner records. Agent-only processes stay observability-free for
+	// this phase — they run no HTTP API and no scans.
+	var obs *observability.Providers
+
 	// Server/all mode owns the control-plane state: connect to Postgres
 	// (fail fast if unreachable), build the inventory service and the
 	// discovery-backed scan runner, and mount the operator UI.
 	if modeNeedsStore(*mode) {
+		// Observability first (docs/02-architecture.md §7): OTLP endpoint
+		// comes from the standard OTEL_EXPORTER_OTLP_ENDPOINT env var (or is
+		// simply unset, in which case Setup runs offline — traces are
+		// created but never exported, metrics stay local to /metrics). No
+		// network I/O happens here either way, so this never blocks startup.
+		obsCtx, obsCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		p, err := observability.Setup(obsCtx, observability.Config{
+			ServiceName: "prospectd",
+			Version:     version.Version,
+		})
+		obsCancel()
+		if err != nil {
+			return fmt.Errorf("setting up observability: %w", err)
+		}
+		obs = p
+		// Deferred rather than called at the bottom of run(): this way every
+		// return path out of run() (including early errors below) still
+		// flushes and releases the tracer/meter providers.
+		defer func() {
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := obs.Shutdown(shutdownCtx); err != nil {
+				logger.Warn("observability shutdown", slog.String("error", err.Error()))
+			}
+		}()
+		logger.Info("observability configured",
+			slog.String("otlp_endpoint", envOr("OTEL_EXPORTER_OTLP_ENDPOINT", "(unset: offline)")),
+		)
+
 		startupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		st, err := store.New(startupCtx, *dbURL)
 		cancel()
@@ -208,8 +244,16 @@ func run(args []string, stdout *os.File) error {
 
 		inv := inventory.New(st)
 		cfg.Store = st
-		cfg.Runner = &scanRunner{inv: inv, logger: logger, timeout: *scanTimeout}
+		cfg.Runner = &scanRunner{inv: inv, logger: logger, timeout: *scanTimeout, metrics: obs.Metrics}
 		cfg.UI = ui.Handler(cfg)
+
+		// prospect_hosts_by_state (docs/02-architecture.md §7) needs a cheap
+		// COUNT(*)...GROUP BY state query so it can run on every scrape;
+		// internal/store only exposes ListHosts (a full table fetch), so
+		// there is nothing cheap to wire the gauge to yet. Skipped for
+		// Phase 1 — TODO: add a store.CountHostsByState-style query and call
+		// obs.RegisterHostsByState here once it exists.
+		logger.Info("prospect_hosts_by_state gauge not wired: no cheap count query in internal/store yet")
 
 		authCtx, authCancel := context.WithTimeout(context.Background(), 30*time.Second)
 		authn, err := auth.New(authCtx, auth.Config{
@@ -243,9 +287,28 @@ func run(args []string, stdout *os.File) error {
 
 	handler := api.Router(cfg)
 
+	// finalHandler is what actually gets served: in server/all mode, the API
+	// router is wrapped in OTel HTTP tracing (server spans per request) and
+	// /metrics is mounted alongside it on the SAME listener, outside that
+	// tracing wrapper and outside cfg.Auth's RBAC chokepoint — a Prometheus
+	// scrape target is conventionally unauthenticated on a private network,
+	// but this is a Phase 1 shortcut, not a considered posture: scrape auth
+	// (mTLS, a network policy, or a bearer token check) is a TODO before
+	// this listener is reachable from anywhere but a trusted metrics
+	// collector. Agent-only mode (obs == nil) serves the router unwrapped.
+	finalHandler := handler
+	if obs != nil {
+		finalHandler = obs.HTTPMiddleware(handler, "prospectd.api")
+
+		mux := http.NewServeMux()
+		mux.Handle("/metrics", obs.MetricsHandler())
+		mux.Handle("/", finalHandler)
+		finalHandler = mux
+	}
+
 	srv := &http.Server{
 		Addr:              *listen,
-		Handler:           handler,
+		Handler:           finalHandler,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 

@@ -6,10 +6,13 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
 
 	"github.com/gianarb/prospect/internal/api"
 	"github.com/gianarb/prospect/internal/discovery"
 	"github.com/gianarb/prospect/internal/inventory"
+	"github.com/gianarb/prospect/internal/observability"
 )
 
 // scanRunner implements api.ScanRunner by wiring the discovery scanner to the
@@ -22,6 +25,10 @@ type scanRunner struct {
 	inv     *inventory.Service
 	logger  *slog.Logger
 	timeout time.Duration
+	// metrics records scan activity (docs/02-architecture.md §7). Optional —
+	// tests and any future caller that doesn't wire observability leave it
+	// nil, and Run skips recording rather than panicking.
+	metrics *observability.AppMetrics
 }
 
 // Run executes one scan. Credentials are passed through in memory only and
@@ -40,6 +47,10 @@ func (s *scanRunner) Run(ctx context.Context, scanID uuid.UUID, targets []string
 		slog.Int("targets", len(targets)),
 		slog.Int("credentials", len(dcreds)),
 	)
+	start := time.Now()
+	if s.metrics != nil {
+		s.metrics.ScansStarted.Add(ctx, 1)
+	}
 
 	res, err := discovery.Scan(ctx, discovery.Config{
 		Targets:     targets,
@@ -51,6 +62,7 @@ func (s *scanRunner) Run(ctx context.Context, scanID uuid.UUID, targets []string
 			slog.String("scan_id", scanID.String()),
 			slog.String("error", err.Error()),
 		)
+		s.recordTerminal(ctx, "failed", start)
 		if rerr := s.inv.RecordScanFailure(ctx, scanID, err); rerr != nil {
 			// The failure could not even be recorded — surface that so the
 			// caller's safety net marks the scan failed.
@@ -61,9 +73,14 @@ func (s *scanRunner) Run(ctx context.Context, scanID uuid.UUID, targets []string
 
 	results := discovery.ToScanResults(res)
 	if err := s.inv.RecordScanResults(ctx, scanID, results); err != nil {
+		s.recordTerminal(ctx, "failed", start)
 		return err
 	}
 
+	// "completed" matches the store's terminal scan status string
+	// (store.FinishScanParams / api's scan JSON) so prospect_scans_completed
+	// and the persisted scan row agree on what success is called.
+	s.recordTerminal(ctx, "completed", start)
 	s.logger.Info("scan completed",
 		slog.String("scan_id", scanID.String()),
 		slog.Int("endpoints", len(res.Endpoints)),
@@ -71,6 +88,23 @@ func (s *scanRunner) Run(ctx context.Context, scanID uuid.UUID, targets []string
 		slog.Int("unreachable", len(res.Unreachable)),
 	)
 	return nil
+}
+
+// recordTerminal records the scan/failed counter and scan duration histogram
+// for a scan's terminal state. A no-op when metrics aren't wired (e.g. in
+// tests that construct scanRunner directly).
+func (s *scanRunner) recordTerminal(ctx context.Context, status string, start time.Time) {
+	if s.metrics == nil {
+		return
+	}
+	switch status {
+	case "completed":
+		s.metrics.ScansCompleted.Add(ctx, 1)
+	case "failed":
+		s.metrics.ScansFailed.Add(ctx, 1)
+	}
+	s.metrics.ScanDuration.Record(ctx, time.Since(start).Seconds(),
+		metric.WithAttributes(attribute.String("status", status)))
 }
 
 func countScanSystems(res *discovery.Result) int {
