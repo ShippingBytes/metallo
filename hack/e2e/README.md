@@ -149,3 +149,49 @@ Notes / lab-specific mechanics:
 - If virtual-media boot fails to produce a manifest, the script falls back to
   a **direct virsh cdrom attach** and says so loudly (`DEVIATION`) — the
   point of the spike is measuring vmedia-boot reliability, not hiding it.
+
+## Provisioning e2e (Phase 3)
+
+`provision-e2e.sh` proves the provisioning ramdisk end-to-end on one node,
+stub-based like the Phase 2 spike (the server-side reconciler/action engine is
+a later wave; `provision_stub.py` records the contract traffic —
+docs/notes/provisioning-contract.md):
+
+```console
+$ nix develop --command hack/e2e/provision-e2e.sh
+```
+
+The flow: `ramdisk/build-image.sh` builds a minimal UEFI-bootable raw OS image
+(GRUB-EFI ESP + nixpkgs kernel + `ramdisk/seedboot`, a cloud-init NoCloud shim
+— see below) and compresses it with zstd; the same inspection ISO pipeline
+(`build-iso.sh` with `PROSPECT_CMDLINE_EXTRA`) bakes
+`prospect.mode=provision` plus image/sha256/seed/report URLs into the agent's
+cmdline; `prospectd inspect` (without `--wait` — the BMC choreography is
+mode-agnostic) vmedia-boots the node; the agent writes the image to
+`/dev/sda`, verifies the decompressed SHA-256, appends a FAT32 `CIDATA`
+partition carrying the NoCloud seed tar, POSTs start→step→success reports,
+and reboots. The script then plays the future action engine (eject media,
+boot override Hdd, power on) and asserts the guest **boots from disk** and
+that seedboot applied the seed: hostname set and a `runcmd` marker GET
+arriving at the stub — the cloud-init proof.
+
+Lab-specific mechanics, all measured and recorded in the contract doc:
+
+- **Test image**: built in-repo (`build-image.sh` + `ramdisk/mkimage`, the
+  same go-diskfs the agent uses) rather than fetching e.g. Alpine's cloud
+  image at runtime — no network dependency in the e2e, byte-reproducible
+  inputs from the nix devShell, and a real cloud-init would boot far slower
+  under TCG. `seedboot` implements exactly the NoCloud subset the test
+  asserts (CIDATA vfat discovery, hostname, `runcmd` curl) and idles instead
+  of powering off, so `virsh domstate` stays `running` as boot-from-disk
+  evidence.
+- **sushy quirk (the REBOOT NOTE)**: sushy-tools 2.2.0 ignores
+  `BootSourceOverrideEnabled=Once` and edits only the *persistent* libvirt
+  XML, so an in-place reboot would boot the ISO again. The node is defined
+  with `on_reboot=destroy`; the agent's reboot parks it off and the script
+  performs eject → boot=disk → power-on, the sequence the real action engine
+  drives. `prospect.reboot_delay` is the contract's window for doing this
+  in-flight on real BMCs.
+- The status-report JSONL (`state/provision-status.jsonl`) and marker log are
+  kept in `state/` for post-run inspection; the summary prints the full
+  recorded sequence.

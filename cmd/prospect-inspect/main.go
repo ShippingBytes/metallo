@@ -1,10 +1,19 @@
-// Command prospect-inspect is the in-guest inspection agent: a static,
+// Command prospect-inspect is the in-guest ramdisk agent: a static,
 // dependency-light Go binary that runs as PID 1 (/init) inside the Prospect
-// inspection ramdisk. It brings up the network, collects a hardware manifest
-// (docs/notes/inspection-contract.md), POSTs it to the server named on the
-// kernel cmdline (prospect.server=), and powers the machine off.
+// ramdisk. It has two modes, selected by prospect.mode= on the kernel cmdline
+// (default inspect, so every Phase 2 inspection ISO keeps working unchanged;
+// the binary name predates the second mode):
 //
-// Boot sequence as init:
+//   - inspect: bring up the network, collect a hardware manifest
+//     (docs/notes/inspection-contract.md), POST it to the server named on the
+//     kernel cmdline (prospect.server=), and power the machine off.
+//   - provision: stream a zstd-compressed raw OS image onto the target disk,
+//     verify the decompressed SHA-256, append a cloud-init NoCloud CIDATA
+//     seed partition, report progress to prospect.report=, and reboot into
+//     the imaged disk (docs/notes/provisioning-contract.md). Failure reports
+//     and powers off instead.
+//
+// Boot sequence as init (inspect):
 //
 //	mount /proc /sys /dev  ->  DHCP up the NICs  ->  read product_uuid  ->
 //	collect facts (ghw + smart.go)  ->  POST manifest (retry ~60s)  ->
@@ -40,6 +49,7 @@ func main() {
 	fs := flag.NewFlagSet("prospect-inspect", flag.ContinueOnError)
 	serverFlag := fs.String("server", "", "manifest POST target base URL (overrides env/cmdline; dev use)")
 	tokenFlag := fs.String("token", "", "inspection token for X-Prospect-Token (overrides env/cmdline; dev use)")
+	modeFlag := fs.String("mode", "", "agent mode: inspect|provision (overrides prospect.mode cmdline; dev use)")
 	collectOnly := fs.Bool("collect-only", false, "collect and print the manifest, do not POST or power off (dev use)")
 	noPower := fs.Bool("no-poweroff", false, "never power off, even when running as init (dev use)")
 	// As init the kernel may hand us cmdline tokens as argv; ignore parse
@@ -69,6 +79,19 @@ func main() {
 			logf("network ready on %s", iface)
 		}
 		cancel()
+	}
+
+	// Mode switch (docs/notes/provisioning-contract.md): provision mode takes
+	// over after the shared init/network bring-up; everything below the switch
+	// is the Phase 2 inspection flow, untouched.
+	if mode := resolveMode(*modeFlag, logf); mode == "provision" {
+		cfg := loadProvisionConfig(resolveServer(*serverFlag, logf), resolveToken(*tokenFlag, logf))
+		runProvision(cfg, isInit && !*noPower, logf)
+		// Success never returns (reboot). Returning means failure (already
+		// reported): as init the deferred powerOff parks the host off — the
+		// contract's failure signal.
+		logf("provision mode finished without reboot (failure path) in %s", time.Since(start).Round(time.Millisecond))
+		return
 	}
 
 	manifest := collect(logf)
@@ -140,6 +163,29 @@ func resolveToken(flagVal string, logf func(string, ...any)) string {
 		return v
 	}
 	return ""
+}
+
+// resolveMode determines the agent mode, in priority order: --mode flag,
+// PROSPECT_MODE env, prospect.mode= on the kernel cmdline. Anything other
+// than "provision" (including empty and unknown values) means inspect — the
+// safe, Phase 2-compatible default: an unknown mode must never start writing
+// disks.
+func resolveMode(flagVal string, logf func(string, ...any)) string {
+	mode := flagVal
+	if mode == "" {
+		mode = os.Getenv("PROSPECT_MODE")
+	}
+	if mode == "" {
+		mode = cmdlineValue("prospect.mode")
+	}
+	if mode == "provision" {
+		logf("mode: provision")
+		return "provision"
+	}
+	if mode != "" && mode != "inspect" {
+		logf("mode: unknown %q, defaulting to inspect", mode)
+	}
+	return "inspect"
 }
 
 // cmdlineValue extracts key=value from /proc/cmdline (space-separated tokens).

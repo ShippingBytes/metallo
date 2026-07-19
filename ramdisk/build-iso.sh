@@ -9,6 +9,12 @@
 # it as X-Prospect-Token when POSTing the manifest (the single-use token that
 # authorizes POST /api/v1/inspections — docs/notes/inspection-contract.md).
 #
+# PROSPECT_CMDLINE_EXTRA (env, optional) is appended verbatim to the kernel
+# cmdline. This is how a provisioning ISO is built from the same agent/ISO
+# pipeline (docs/notes/provisioning-contract.md), e.g.:
+#   PROSPECT_CMDLINE_EXTRA="prospect.mode=provision prospect.image=… \
+#     prospect.image_sha256=… prospect.seed=… prospect.report=…"
+#
 # Produces an El-Torito hybrid ISO (GRUB EFI) containing:
 #   /boot/bzImage        nixpkgs stock kernel (6.x, virtio/AHCI as modules)
 #   /boot/initrd.gz      minimal cpio: prospect-inspect as /init + the handful
@@ -141,6 +147,12 @@ if [ -n "${INSPECT_TOKEN}" ]; then
   TOKEN_ARG=" prospect.token=${INSPECT_TOKEN}"
 fi
 
+# Optional extra cmdline (provision mode parameters etc.), appended verbatim.
+EXTRA_ARG=""
+if [ -n "${PROSPECT_CMDLINE_EXTRA:-}" ]; then
+  EXTRA_ARG=" ${PROSPECT_CMDLINE_EXTRA}"
+fi
+
 cat > "${ISOTREE}/boot/grub/grub.cfg" <<EOF
 set timeout=0
 set default=0
@@ -154,12 +166,12 @@ menuentry "prospect-inspect" {
   # random.trust_cpu=on: initialize the crng from RDRAND where the CPU has
   # it — a tiny idle VM otherwise leaves getrandom(2) blocked (the agent also
   # credits jitter entropy itself as a fallback; see prospect-inspect).
-  linux /boot/bzImage console=tty0 console=${CONSOLE} random.trust_cpu=on prospect.server=${SERVER_URL}${TOKEN_ARG} panic=10
+  linux /boot/bzImage console=tty0 console=${CONSOLE} random.trust_cpu=on prospect.server=${SERVER_URL}${TOKEN_ARG}${EXTRA_ARG} panic=10
   initrd /boot/initrd.gz
 }
 EOF
 
-log "grub.cfg cmdline: prospect.server=${SERVER_URL} console=${CONSOLE}${INSPECT_TOKEN:+ prospect.token=<${#INSPECT_TOKEN} chars>}"
+log "grub.cfg cmdline: prospect.server=${SERVER_URL} console=${CONSOLE}${INSPECT_TOKEN:+ prospect.token=<${#INSPECT_TOKEN} chars>}${EXTRA_ARG}"
 
 # --- 6. produce the hybrid ISO ---------------------------------------------
 log "running grub-mkrescue -> ${OUT_ISO}"
