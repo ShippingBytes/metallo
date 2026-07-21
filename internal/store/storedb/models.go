@@ -8,6 +8,20 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type Action struct {
+	ID         pgtype.UUID        `json:"id"`
+	HostID     pgtype.UUID        `json:"host_id"`
+	Type       string             `json:"type"`
+	Status     string             `json:"status"`
+	Steps      []byte             `json:"steps"`
+	Error      *string            `json:"error"`
+	CreatedBy  string             `json:"created_by"`
+	TokenHash  []byte             `json:"token_hash"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+	StartedAt  pgtype.Timestamptz `json:"started_at"`
+	FinishedAt pgtype.Timestamptz `json:"finished_at"`
+}
+
 type AuditEntry struct {
 	ID        pgtype.UUID        `json:"id"`
 	At        pgtype.Timestamptz `json:"at"`
@@ -28,28 +42,43 @@ type HardwareSnapshot struct {
 }
 
 type Host struct {
-	ID             pgtype.UUID        `json:"id"`
-	Endpoint       string             `json:"endpoint"`
-	SystemID       string             `json:"system_id"`
-	Vendor         *string            `json:"vendor"`
-	Model          *string            `json:"model"`
-	Serial         *string            `json:"serial"`
-	PowerState     *string            `json:"power_state"`
-	Health         *string            `json:"health"`
-	BmcFw          *string            `json:"bmc_fw"`
-	RedfishVersion *string            `json:"redfish_version"`
-	State          string             `json:"state"`
-	FirstSeen      pgtype.Timestamptz `json:"first_seen"`
-	LastSeen       pgtype.Timestamptz `json:"last_seen"`
-	Raw            []byte             `json:"raw"`
-	CpuArch        *string            `json:"cpu_arch"`
-	CpuModel       *string            `json:"cpu_model"`
-	CpuCores       *int32             `json:"cpu_cores"`
-	MemoryBytes    *int64             `json:"memory_bytes"`
-	DiskCount      *int32             `json:"disk_count"`
-	NicCount       *int32             `json:"nic_count"`
-	GpuCount       *int32             `json:"gpu_count"`
-	InspectedAt    pgtype.Timestamptz `json:"inspected_at"`
+	ID                   pgtype.UUID        `json:"id"`
+	Endpoint             string             `json:"endpoint"`
+	SystemID             string             `json:"system_id"`
+	Vendor               *string            `json:"vendor"`
+	Model                *string            `json:"model"`
+	Serial               *string            `json:"serial"`
+	PowerState           *string            `json:"power_state"`
+	Health               *string            `json:"health"`
+	BmcFw                *string            `json:"bmc_fw"`
+	RedfishVersion       *string            `json:"redfish_version"`
+	State                string             `json:"state"`
+	FirstSeen            pgtype.Timestamptz `json:"first_seen"`
+	LastSeen             pgtype.Timestamptz `json:"last_seen"`
+	Raw                  []byte             `json:"raw"`
+	CpuArch              *string            `json:"cpu_arch"`
+	CpuModel             *string            `json:"cpu_model"`
+	CpuCores             *int32             `json:"cpu_cores"`
+	MemoryBytes          *int64             `json:"memory_bytes"`
+	DiskCount            *int32             `json:"disk_count"`
+	NicCount             *int32             `json:"nic_count"`
+	GpuCount             *int32             `json:"gpu_count"`
+	InspectedAt          pgtype.Timestamptz `json:"inspected_at"`
+	DesiredProfileID     pgtype.UUID        `json:"desired_profile_id"`
+	ProvisionedProfileID pgtype.UUID        `json:"provisioned_profile_id"`
+	Pinned               bool               `json:"pinned"`
+	Labels               []byte             `json:"labels"`
+}
+
+type HostProfile struct {
+	ID           pgtype.UUID        `json:"id"`
+	Name         string             `json:"name"`
+	ImageUrl     string             `json:"image_url"`
+	ImageSha256  string             `json:"image_sha256"`
+	SeedUserData *string            `json:"seed_user_data"`
+	Description  *string            `json:"description"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
 }
 
 type InspectionToken struct {
@@ -59,6 +88,16 @@ type InspectionToken struct {
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
 	UsedAt    pgtype.Timestamptz `json:"used_at"`
+}
+
+type PlacementRule struct {
+	ID        pgtype.UUID        `json:"id"`
+	Name      string             `json:"name"`
+	Priority  int32              `json:"priority"`
+	Selector  string             `json:"selector"`
+	ProfileID pgtype.UUID        `json:"profile_id"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
 }
 
 type Scan struct {

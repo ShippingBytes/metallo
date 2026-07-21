@@ -8,6 +8,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/gianarb/prospect/internal/auth"
+	"github.com/gianarb/prospect/internal/observability"
 )
 
 // Config carries the values route handlers need at registration time.
@@ -43,6 +44,16 @@ type Config struct {
 	// /api/v1/inspections on an inspection token. Left nil (tests), the API
 	// is served open — cmd/prospectd always sets it (auth on by default).
 	Auth *auth.Authenticator
+	// BootAssets, when non-nil, is the action engine's per-action boot-asset
+	// handler (internal/actions.Engine.BootAssetsHandler), mounted at /boot/
+	// OUTSIDE the OIDC chokepoint: BMCs fetch ISOs and ramdisk agents fetch
+	// seed tars with no user identity — each asset URL carries an
+	// unguessable per-action secret instead (the interim for docs/02 §6's
+	// short-lived signed URLs).
+	BootAssets http.Handler
+	// Metrics, when non-nil, lets handlers record application metrics
+	// (docs/02-architecture.md §7) — today the inspections-received counter.
+	Metrics *observability.AppMetrics
 }
 
 // Router builds the top-level chi.Router for prospectd. cmd/prospectd
@@ -82,6 +93,17 @@ func Router(cfg Config) http.Handler {
 		r.Post("/api/v1/inspections", createInspectionHandler(cfg))
 	})
 
+	// The provisioning-contract machine surface (docs/notes/
+	// provisioning-contract.md): status reports authenticated by the
+	// per-action boot token inside the handler (multi-use per action, so the
+	// single-use inspection middleware doesn't fit), and the engine's boot
+	// assets addressed by per-action secrets. Machine telemetry, not
+	// operator mutations — deliberately outside the audit middleware.
+	r.Post("/api/v1/provisions/{id}/status", provisionReportHandler(cfg))
+	if cfg.BootAssets != nil {
+		r.Mount("/boot", http.StripPrefix("/boot", cfg.BootAssets))
+	}
+
 	// Everything else flows through the one RBAC chokepoint + audit.
 	r.Group(func(r chi.Router) {
 		if cfg.Auth != nil {
@@ -92,12 +114,31 @@ func Router(cfg Config) http.Handler {
 		r.Route("/api/v1", func(r chi.Router) {
 			r.Get("/hosts", listHostsHandler(cfg))
 			r.Get("/hosts/{id}", getHostHandler(cfg))
+			r.Patch("/hosts/{id}", patchHostHandler(cfg))
+			r.Patch("/hosts/{id}/labels", patchHostLabelsHandler(cfg))
 			r.Get("/hosts/{id}/snapshots", listHostSnapshotsHandler(cfg))
+			r.Get("/hosts/{id}/actions", listHostActionsHandler(cfg))
+			r.Post("/hosts/{id}/actions", createHostActionHandler(cfg))
 			r.Get("/scans", listScansHandler(cfg))
 			r.Get("/scans/{id}", getScanHandler(cfg))
 			r.Post("/scans", createScanHandler(cfg))
 			r.Get("/audit", listAuditHandler(cfg))
 			r.Post("/inspection-tokens", createInspectionTokenHandler(cfg))
+
+			// Phase 3: profiles, placement rules (+ fleet dry-run), actions.
+			r.Get("/profiles", listProfilesHandler(cfg))
+			r.Post("/profiles", createProfileHandler(cfg))
+			r.Get("/profiles/{id}", getProfileHandler(cfg))
+			r.Put("/profiles/{id}", updateProfileHandler(cfg))
+			r.Delete("/profiles/{id}", deleteProfileHandler(cfg))
+			r.Get("/rules", listRulesHandler(cfg))
+			r.Post("/rules", createRuleHandler(cfg))
+			r.Post("/rules/dry-run", dryRunRulesHandler(cfg))
+			r.Get("/rules/{id}", getRuleHandler(cfg))
+			r.Put("/rules/{id}", updateRuleHandler(cfg))
+			r.Delete("/rules/{id}", deleteRuleHandler(cfg))
+			r.Get("/actions", listActionsHandler(cfg))
+			r.Get("/actions/{id}", getActionHandler(cfg))
 		})
 
 		if cfg.UI != nil {

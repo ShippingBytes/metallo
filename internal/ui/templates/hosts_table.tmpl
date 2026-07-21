@@ -15,7 +15,10 @@
       <td>{{deref .Vendor}}</td>
       <td>{{deref .Model}}</td>
       <td class="mono">{{deref .Serial}}</td>
-      <td><span class="pill {{.State}}">{{.State}}</span></td>
+      <td>
+        <span class="pill {{.State}}">{{.State}}</span>
+        {{- if .Pinned}} <span class="pill pinned">pinned</span>{{end -}}
+      </td>
       <td>{{deref .PowerState}}</td>
       <td>{{deref .Health}}</td>
       <td>{{strOrDash .CPUArch}}</td>

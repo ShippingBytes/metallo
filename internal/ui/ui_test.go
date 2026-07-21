@@ -22,6 +22,9 @@ type fakeStore struct {
 	hosts     map[uuid.UUID]store.Host
 	scans     map[uuid.UUID]store.Scan
 	snapshots map[uuid.UUID][]store.Snapshot
+	profiles  map[uuid.UUID]store.Profile
+	rules     map[uuid.UUID]store.Rule
+	actions   map[uuid.UUID]store.Action
 }
 
 func newFakeStore() *fakeStore {
@@ -29,6 +32,9 @@ func newFakeStore() *fakeStore {
 		hosts:     map[uuid.UUID]store.Host{},
 		scans:     map[uuid.UUID]store.Scan{},
 		snapshots: map[uuid.UUID][]store.Snapshot{},
+		profiles:  map[uuid.UUID]store.Profile{},
+		rules:     map[uuid.UUID]store.Rule{},
+		actions:   map[uuid.UUID]store.Action{},
 	}
 }
 
@@ -131,6 +137,160 @@ func (f *fakeStore) CreateInspectionToken(ctx context.Context, plaintext, create
 }
 func (f *fakeStore) ConsumeInspectionToken(ctx context.Context, plaintext string) (store.InspectionToken, error) {
 	return store.InspectionToken{}, nil
+}
+
+// Phase 3 provisioning methods: profiles/rules in memory (the UI pages
+// render them), the rest minimal.
+func (f *fakeStore) UpdateHostLabels(ctx context.Context, id uuid.UUID, labels map[string]string) (store.Host, error) {
+	h, ok := f.hosts[id]
+	if !ok {
+		return store.Host{}, store.ErrNotFound
+	}
+	h.Labels = labels
+	f.hosts[id] = h
+	return h, nil
+}
+func (f *fakeStore) SetHostPinned(ctx context.Context, id uuid.UUID, pinned bool) (store.Host, error) {
+	h, ok := f.hosts[id]
+	if !ok {
+		return store.Host{}, store.ErrNotFound
+	}
+	h.Pinned = pinned
+	f.hosts[id] = h
+	return h, nil
+}
+func (f *fakeStore) SetHostDesiredProfile(ctx context.Context, id uuid.UUID, profileID *uuid.UUID) (store.Host, error) {
+	h, ok := f.hosts[id]
+	if !ok {
+		return store.Host{}, store.ErrNotFound
+	}
+	h.DesiredProfileID = profileID
+	f.hosts[id] = h
+	return h, nil
+}
+func (f *fakeStore) GetLatestSnapshot(ctx context.Context, hostID uuid.UUID) (store.Snapshot, error) {
+	snaps := f.snapshots[hostID]
+	if len(snaps) == 0 {
+		return store.Snapshot{}, store.ErrNotFound
+	}
+	return snaps[0], nil
+}
+func (f *fakeStore) CreateProfile(ctx context.Context, p store.ProfileParams) (store.Profile, error) {
+	prof := store.Profile{ID: uuid.New(), Name: p.Name, ImageURL: p.ImageURL, ImageSHA256: p.ImageSHA256,
+		SeedUserData: p.SeedUserData, Description: p.Description, CreatedAt: time.Now(), UpdatedAt: time.Now()}
+	f.profiles[prof.ID] = prof
+	return prof, nil
+}
+func (f *fakeStore) GetProfile(ctx context.Context, id uuid.UUID) (store.Profile, error) {
+	p, ok := f.profiles[id]
+	if !ok {
+		return store.Profile{}, store.ErrNotFound
+	}
+	return p, nil
+}
+func (f *fakeStore) ListProfiles(ctx context.Context) ([]store.Profile, error) {
+	out := make([]store.Profile, 0, len(f.profiles))
+	for _, p := range f.profiles {
+		out = append(out, p)
+	}
+	return out, nil
+}
+func (f *fakeStore) UpdateProfile(ctx context.Context, id uuid.UUID, p store.ProfileParams) (store.Profile, error) {
+	prof, ok := f.profiles[id]
+	if !ok {
+		return store.Profile{}, store.ErrNotFound
+	}
+	prof.Name, prof.ImageURL, prof.ImageSHA256, prof.SeedUserData, prof.Description =
+		p.Name, p.ImageURL, p.ImageSHA256, p.SeedUserData, p.Description
+	f.profiles[id] = prof
+	return prof, nil
+}
+func (f *fakeStore) DeleteProfile(ctx context.Context, id uuid.UUID) error {
+	if _, ok := f.profiles[id]; !ok {
+		return store.ErrNotFound
+	}
+	delete(f.profiles, id)
+	return nil
+}
+func (f *fakeStore) CreateRule(ctx context.Context, p store.RuleParams) (store.Rule, error) {
+	r := store.Rule{ID: uuid.New(), Name: p.Name, Priority: p.Priority, Selector: p.Selector,
+		ProfileID: p.ProfileID, CreatedAt: time.Now(), UpdatedAt: time.Now()}
+	f.rules[r.ID] = r
+	return r, nil
+}
+func (f *fakeStore) GetRule(ctx context.Context, id uuid.UUID) (store.Rule, error) {
+	r, ok := f.rules[id]
+	if !ok {
+		return store.Rule{}, store.ErrNotFound
+	}
+	return r, nil
+}
+func (f *fakeStore) ListRules(ctx context.Context) ([]store.Rule, error) {
+	out := make([]store.Rule, 0, len(f.rules))
+	for _, r := range f.rules {
+		out = append(out, r)
+	}
+	return out, nil
+}
+func (f *fakeStore) UpdateRule(ctx context.Context, id uuid.UUID, p store.RuleParams) (store.Rule, error) {
+	r, ok := f.rules[id]
+	if !ok {
+		return store.Rule{}, store.ErrNotFound
+	}
+	r.Name, r.Priority, r.Selector, r.ProfileID = p.Name, p.Priority, p.Selector, p.ProfileID
+	f.rules[id] = r
+	return r, nil
+}
+func (f *fakeStore) DeleteRule(ctx context.Context, id uuid.UUID) error {
+	if _, ok := f.rules[id]; !ok {
+		return store.ErrNotFound
+	}
+	delete(f.rules, id)
+	return nil
+}
+func (f *fakeStore) CreateAction(ctx context.Context, p store.CreateActionParams) (store.Action, error) {
+	a := store.Action{ID: uuid.New(), HostID: p.HostID, Type: p.Type, Status: store.ActionQueued,
+		Steps: []store.ActionStep{}, CreatedBy: p.CreatedBy, CreatedAt: time.Now()}
+	f.actions[a.ID] = a
+	return a, nil
+}
+func (f *fakeStore) GetAction(ctx context.Context, id uuid.UUID) (store.Action, error) {
+	a, ok := f.actions[id]
+	if !ok {
+		return store.Action{}, store.ErrNotFound
+	}
+	return a, nil
+}
+func (f *fakeStore) ListActions(ctx context.Context, limit int) ([]store.Action, error) {
+	out := make([]store.Action, 0, len(f.actions))
+	for _, a := range f.actions {
+		out = append(out, a)
+	}
+	return out, nil
+}
+func (f *fakeStore) ListActionsByHost(ctx context.Context, hostID uuid.UUID) ([]store.Action, error) {
+	var out []store.Action
+	for _, a := range f.actions {
+		if a.HostID == hostID {
+			out = append(out, a)
+		}
+	}
+	return out, nil
+}
+func (f *fakeStore) CountActiveActionsByHost(ctx context.Context, hostID uuid.UUID) (int, error) {
+	return 0, nil
+}
+func (f *fakeStore) AuthenticateAction(ctx context.Context, id uuid.UUID, plaintext string) (store.Action, error) {
+	return store.Action{}, store.ErrActionTokenInvalid
+}
+func (f *fakeStore) AppendActionStep(ctx context.Context, id uuid.UUID, step, detail string) (store.Action, error) {
+	a, ok := f.actions[id]
+	if !ok {
+		return store.Action{}, store.ErrNotFound
+	}
+	a.Steps = append(a.Steps, store.ActionStep{At: time.Now(), Step: step, Detail: detail})
+	f.actions[id] = a
+	return a, nil
 }
 
 func TestIndexRendersHostsTableWithFactColumns(t *testing.T) {
@@ -239,5 +399,96 @@ func TestHostDetailNotFound(t *testing.T) {
 
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want %d, body=%s", rec.Code, http.StatusNotFound, rec.Body.String())
+	}
+}
+
+// TestProvisioningPagesRender exercises the Phase 3 templates end to end:
+// profiles page (with a created profile), rules page (rule + dry-run diff
+// panel), and a host detail carrying badges + an action step log — catching
+// runtime template errors go build cannot.
+func TestProvisioningPagesRender(t *testing.T) {
+	fs := newFakeStore()
+	h := Handler(api.Config{Store: fs})
+
+	// Create a profile through the form (shared api.CreateProfile path).
+	form := "name=gpu-worker&image_url=http%3A%2F%2Fassets%2Fimg.raw.zst&image_sha256=" + strings.Repeat("ab", 32) +
+		"&seed_user_data=%23cloud-config%0Ahostname%3A+node-%7B%7B.Host.Serial%7D%7D&description=lab"
+	req := httptest.NewRequest(http.MethodPost, "/ui/profiles", strings.NewReader(form))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("profile form: status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "gpu-worker") {
+		t.Fatalf("profiles page should list the new profile, body=%s", rec.Body.String())
+	}
+
+	var profID uuid.UUID
+	for id := range fs.profiles {
+		profID = id
+	}
+
+	// Bad selector via the rule form -> 422 with the CEL error rendered.
+	form = "name=bad&priority=1&profile_id=" + profID.String() + "&selector=facts.cpu.arch+%3D%3D"
+	req = httptest.NewRequest(http.MethodPost, "/ui/rules", strings.NewReader(form))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("bad rule form: status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+
+	// Good rule.
+	form = "name=lab&priority=10&profile_id=" + profID.String() +
+		"&selector=" + "labels%5B%22vendor%22%5D+%3D%3D+%22qemu%22"
+	req = httptest.NewRequest(http.MethodPost, "/ui/rules", strings.NewReader(form))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("rule form: status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+
+	// A host with facts for the dry-run + detail page.
+	hostID := uuid.New()
+	now := time.Now()
+	fs.hosts[hostID] = store.Host{
+		ID: hostID, Endpoint: "https://bmc1", SystemID: "sys1", State: "inspected",
+		InspectedAt: &now, Pinned: true,
+		Labels:           map[string]string{"vendor": "qemu", "arch": "amd64"},
+		DesiredProfileID: &profID,
+	}
+	fs.snapshots[hostID] = []store.Snapshot{{ID: uuid.New(), HostID: hostID, Manifest: []byte(`{
+		"schema_version":1,"system_uuid":"sys1",
+		"facts":{"system":{"manufacturer":"QEMU","product":"q35","serial":"s1"},
+		"cpu":{"arch":"amd64","model":"x","sockets":1,"cores":1,"threads":1},
+		"memory":{"total_bytes":1073741824},"disks":[],"nics":[]}}`)}}
+
+	// Dry-run panel renders.
+	req = httptest.NewRequest(http.MethodPost, "/ui/rules/dry-run", nil)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("dry-run: status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "unchanged") {
+		t.Fatalf("dry-run panel missing counts, body=%s", rec.Body.String())
+	}
+
+	// Host detail: badges + action step log.
+	a, _ := fs.CreateAction(context.Background(), store.CreateActionParams{HostID: hostID, Type: "provision", CreatedBy: "reconciler"})
+	_, _ = fs.AppendActionStep(context.Background(), a.ID, "report:step:write-image", "disk=/dev/sda")
+	req = httptest.NewRequest(http.MethodGet, "/hosts/"+hostID.String(), nil)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("host detail: status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	for _, want := range []string{"pinned", "desired: gpu-worker", "vendor=qemu", "report:step:write-image"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("host detail missing %q, body=%s", want, body)
+		}
 	}
 }

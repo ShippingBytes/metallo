@@ -72,6 +72,11 @@ func createInspectionHandler(cfg Config) http.HandlerFunc {
 			return
 		}
 
+		// One accepted manifest == one stored snapshot (docs/02 §7).
+		if cfg.Metrics != nil {
+			cfg.Metrics.InspectionsReceived.Add(r.Context(), 1)
+		}
+
 		writeJSON(w, http.StatusAccepted, inspectionAcceptedResponse{SnapshotID: snap.ID})
 	}
 }

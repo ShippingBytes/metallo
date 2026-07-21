@@ -4,7 +4,15 @@
 <section>
   <h2>Host {{shortID .Host.ID.String}}</h2>
   <dl class="factlist">
-    <dt>State</dt><dd><span class="pill {{.Host.State}}">{{.Host.State}}</span></dd>
+    <dt>State</dt><dd>
+      <span class="pill {{.Host.State}}">{{.Host.State}}</span>
+      {{if .Host.Pinned}}<span class="pill pinned">pinned</span>{{end}}
+      {{if .DesiredProfile}}<span class="pill profile">desired: {{.DesiredProfile}}</span>{{end}}
+      {{if .ProvisionedProfile}}<span class="pill provisioned">on disk: {{.ProvisionedProfile}}</span>{{end}}
+    </dd>
+    <dt>Labels</dt><dd>
+      {{range $k, $v := .Host.Labels}}<span class="pill queued mono">{{$k}}={{$v}}</span> {{else}}<span class="muted">—</span>{{end}}
+    </dd>
     <dt>Endpoint</dt><dd class="mono">{{.Host.Endpoint}}</dd>
     <dt>System ID</dt><dd class="mono">{{.Host.SystemID}}</dd>
     <dt>Vendor</dt><dd>{{deref .Host.Vendor}}</dd>
@@ -25,6 +33,40 @@
     <dt>Last seen</dt><dd class="muted">{{reltime .Host.LastSeen}}</dd>
     <dt>Inspected</dt><dd class="muted">{{timeOrDash .Host.InspectedAt}}</dd>
   </dl>
+</section>
+
+<section>
+  <h2>Actions</h2>
+  <table>
+    <thead><tr><th>Created</th><th>Type</th><th>Status</th><th>By</th><th>Finished</th><th>Steps</th></tr></thead>
+    <tbody>
+      {{range .Actions}}
+      <tr>
+        <td class="muted">{{reltime .CreatedAt}}</td>
+        <td>{{.Type}}</td>
+        <td><span class="pill {{.Status}}">{{.Status}}</span></td>
+        <td>{{.CreatedBy}}</td>
+        <td class="muted">{{timeOrDash .FinishedAt}}</td>
+        <td>
+          {{if .Steps}}
+          <details class="steps">
+            <summary>{{len .Steps}} step(s){{if .Error}} · <span class="form-error">{{deref .Error}}</span>{{end}}</summary>
+            <ul class="steplog">
+              {{range .Steps}}
+              <li><span class="at">{{.At.Format "15:04:05"}}</span><span class="step">{{.Step}}</span>{{.Detail}}</li>
+              {{end}}
+            </ul>
+          </details>
+          {{else if .Error}}<span class="form-error">{{deref .Error}}</span>
+          {{else}}<span class="muted">—</span>{{end}}
+        </td>
+      </tr>
+      {{else}}
+      <tr><td colspan="6" class="muted">No actions yet.</td></tr>
+      {{end}}
+    </tbody>
+  </table>
+  <p class="count">{{len .Actions}} action(s)</p>
 </section>
 
 <section>

@@ -61,6 +61,14 @@ func Handler(cfg api.Config) http.Handler {
 	r.Get("/partials/scans/{id}", h.scanStatus)
 	r.Post("/ui/scans", h.startScan)
 
+	// Phase 3: profiles + placement rules pages (list/create) and the
+	// fleet dry-run panel; actions render on the host detail page.
+	r.Get("/profiles", h.profilesPage)
+	r.Post("/ui/profiles", h.createProfile)
+	r.Get("/rules", h.rulesPage)
+	r.Post("/ui/rules", h.createRule)
+	r.Post("/ui/rules/dry-run", h.rulesDryRun)
+
 	staticFS, err := fs.Sub(embedFS, "assets")
 	if err != nil {
 		// Only fails if the embed path is wrong — a build-time invariant.
@@ -118,11 +126,16 @@ func (h *handlers) hostsTable(w http.ResponseWriter, r *http.Request) {
 
 // hostDetailData is the model for the host detail page: summary facts (on
 // Host) plus the full snapshot history and a pretty-printed rendering of the
-// latest manifest for the raw section.
+// latest manifest for the raw section, the host's action history with step
+// logs, and profile names resolved for the desired/provisioned badges.
 type hostDetailData struct {
 	Host           store.Host
 	Snapshots      []store.Snapshot
 	LatestManifest string // pretty-printed JSON, "" if never inspected
+	Actions        []store.Action
+	// DesiredProfile / ProvisionedProfile are display names ("" when unset).
+	DesiredProfile     string
+	ProvisionedProfile string
 }
 
 // hostDetail renders GET /hosts/{id}: summary facts, the latest inspection
@@ -161,6 +174,14 @@ func (h *handlers) hostDetail(w http.ResponseWriter, r *http.Request) {
 			data.LatestManifest = string(snapshots[0].Manifest)
 		}
 	}
+
+	if acts, aerr := h.cfg.Store.ListActionsByHost(r.Context(), id); aerr == nil {
+		data.Actions = acts
+	} else {
+		h.logger.Warn("listing host actions", slog.String("error", aerr.Error()))
+	}
+	data.DesiredProfile = h.profileName(r, host.DesiredProfileID)
+	data.ProvisionedProfile = h.profileName(r, host.ProvisionedProfileID)
 
 	name := "host_page"
 	if isHTMX(r) {

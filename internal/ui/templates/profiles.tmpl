@@ -1,0 +1,48 @@
+{{define "profiles_content"}}
+<section>
+  <h2>Create profile</h2>
+  <form hx-post="/ui/profiles" hx-target="main" hx-swap="innerHTML">
+    <label>Name
+      <input name="name" autocomplete="off" placeholder="gpu-worker">
+    </label>
+    <label>Image URL (zstd-compressed raw disk image)
+      <input name="image_url" autocomplete="off" placeholder="http://assets.lab/ubuntu-24.04.raw.zst">
+    </label>
+    <label>Image SHA-256 (of the uncompressed image)
+      <input name="image_sha256" autocomplete="off" class="mono" placeholder="64 hex chars">
+    </label>
+    <label>Seed user-data (cloud-init, Go template over .Host)
+      <textarea name="seed_user_data" rows="5" class="mono" placeholder="#cloud-config&#10;hostname: node-{{"{{"}}.Host.Serial{{"}}"}}"></textarea>
+    </label>
+    <label>Description
+      <input name="description" autocomplete="off">
+    </label>
+    <button type="submit">Create profile</button>
+  </form>
+  {{if .Error}}<p class="form-error">{{.Error}}</p>{{end}}
+</section>
+
+<section>
+  <h2>Profiles</h2>
+  <table>
+    <thead>
+      <tr><th>Name</th><th>Image</th><th>SHA-256</th><th>Seed</th><th>Description</th><th>Created</th></tr>
+    </thead>
+    <tbody>
+      {{range .Profiles}}
+      <tr>
+        <td><span class="pill profile">{{.Name}}</span></td>
+        <td class="mono">{{.ImageURL}}</td>
+        <td class="mono">{{shortID .ImageSHA256}}…</td>
+        <td>{{if .SeedUserData}}yes{{else}}<span class="muted">—</span>{{end}}</td>
+        <td>{{.Description}}</td>
+        <td class="muted">{{reltime .CreatedAt}}</td>
+      </tr>
+      {{else}}
+      <tr><td colspan="6" class="muted">No profiles yet — create one above.</td></tr>
+      {{end}}
+    </tbody>
+  </table>
+  <p class="count">{{len .Profiles}} profile(s)</p>
+</section>
+{{end}}

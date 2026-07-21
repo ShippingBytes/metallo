@@ -1,0 +1,94 @@
+{{define "rules_content"}}
+<section>
+  <h2>Create placement rule</h2>
+  <form hx-post="/ui/rules" hx-target="main" hx-swap="innerHTML">
+    <label>Name
+      <input name="name" autocomplete="off" placeholder="qemu-lab-nodes">
+    </label>
+    <div class="creds">
+      <label>Priority (higher wins; disagreeing ties park hosts as ambiguous)
+        <input name="priority" autocomplete="off" value="10">
+      </label>
+      <label>Target profile
+        <select name="profile_id">
+          <option value="">— pick a profile —</option>
+          {{range .Profiles}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
+        </select>
+      </label>
+    </div>
+    <label>Selector (CEL over facts + labels)
+      <textarea name="selector" rows="2" class="mono" placeholder='labels["vendor"] == "qemu" &amp;&amp; facts.memory.total_bytes >= GiB(1)'></textarea>
+    </label>
+    <button type="submit">Create rule</button>
+  </form>
+  {{if .Error}}<p class="form-error">{{.Error}}</p>{{end}}
+</section>
+
+<section>
+  <h2>Rules</h2>
+  <table>
+    <thead>
+      <tr><th>Priority</th><th>Name</th><th>Selector</th><th>Profile</th><th>Created</th></tr>
+    </thead>
+    <tbody>
+      {{$names := .ProfileNames}}
+      {{range .Rules}}
+      <tr>
+        <td>{{.Priority}}</td>
+        <td>{{.Name}}</td>
+        <td class="mono">{{.Selector}}</td>
+        <td><span class="pill profile">{{index $names .ProfileID}}</span></td>
+        <td class="muted">{{reltime .CreatedAt}}</td>
+      </tr>
+      {{else}}
+      <tr><td colspan="5" class="muted">No rules yet — create one above.</td></tr>
+      {{end}}
+    </tbody>
+  </table>
+  <p class="count">{{len .Rules}} rule(s)</p>
+</section>
+
+<section>
+  <h2>Fleet dry-run</h2>
+  <form hx-post="/ui/rules/dry-run" hx-target="main" hx-swap="innerHTML">
+    <button type="submit">Evaluate rules against the fleet (no writes)</button>
+  </form>
+  {{if .DryRunError}}<p class="form-error">{{.DryRunError}}</p>{{end}}
+  {{if .DryRun}}
+  <div class="diffpanel">
+    <p class="scan-line">
+      would-assign <strong>{{index .DryRun.Counts "would-assign"}}</strong> ·
+      would-change <strong>{{index .DryRun.Counts "would-change"}}</strong> ·
+      would-clear <strong>{{index .DryRun.Counts "would-clear"}}</strong> ·
+      ambiguous <strong>{{index .DryRun.Counts "ambiguous"}}</strong> ·
+      unchanged <strong>{{index .DryRun.Counts "unchanged"}}</strong>
+      {{if .DryRun.Skipped}}<span class="muted">({{.DryRun.Skipped}} host(s) skipped: no facts yet)</span>{{end}}
+    </p>
+    {{if .DryRun.WouldChange}}
+    <h3>Would change (reprovision — requires explicit confirmation, never automatic)</h3>
+    <table><thead><tr><th>Host</th><th>Current profile</th><th>New profile</th><th>Rule</th></tr></thead><tbody>
+      {{range .DryRun.WouldChange}}<tr><td class="mono">{{shortID .HostID}}</td><td class="mono">{{shortID .CurrentProfile}}</td><td class="mono">{{shortID .NewProfile}}</td><td>{{.Rule}}</td></tr>{{end}}
+    </tbody></table>
+    {{end}}
+    {{if .DryRun.WouldAssign}}
+    <h3>Would assign</h3>
+    <table><thead><tr><th>Host</th><th>New profile</th><th>Rule</th></tr></thead><tbody>
+      {{range .DryRun.WouldAssign}}<tr><td class="mono">{{shortID .HostID}}</td><td class="mono">{{shortID .NewProfile}}</td><td>{{.Rule}}</td></tr>{{end}}
+    </tbody></table>
+    {{end}}
+    {{if .DryRun.WouldClear}}
+    <h3>Would clear</h3>
+    <table><thead><tr><th>Host</th><th>Current profile</th></tr></thead><tbody>
+      {{range .DryRun.WouldClear}}<tr><td class="mono">{{shortID .HostID}}</td><td class="mono">{{shortID .CurrentProfile}}</td></tr>{{end}}
+    </tbody></table>
+    {{end}}
+    {{if .DryRun.Ambiguous}}
+    <h3>Ambiguous (tied rules disagree — parked, nothing provisioned)</h3>
+    <table><thead><tr><th>Host</th></tr></thead><tbody>
+      {{range .DryRun.Ambiguous}}<tr><td class="mono">{{shortID .HostID}}</td></tr>{{end}}
+    </tbody></table>
+    {{end}}
+  </div>
+  {{end}}
+</section>
+{{end}}

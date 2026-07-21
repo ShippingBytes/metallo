@@ -18,12 +18,19 @@ import (
 )
 
 // fakeStore is an in-memory Store for handler tests — no Postgres needed.
+// The Phase 3 (profiles/rules/actions) methods live in provisioning_test.go.
 type fakeStore struct {
 	mu        sync.Mutex
 	hosts     map[uuid.UUID]store.Host
 	scans     map[uuid.UUID]store.Scan
 	snapshots map[uuid.UUID][]store.Snapshot // by host ID
 	audit     []store.AuditEntry
+	profiles  map[uuid.UUID]store.Profile
+	rules     map[uuid.UUID]store.Rule
+	actions   map[uuid.UUID]store.Action
+	// actionTokens maps action ID -> plaintext boot token (the fake skips
+	// hashing; AuthenticateAction just compares).
+	actionTokens map[uuid.UUID]string
 
 	listHostsErr error
 	getHostErr   error
@@ -36,9 +43,13 @@ type fakeStore struct {
 
 func newFakeStore() *fakeStore {
 	return &fakeStore{
-		hosts:     map[uuid.UUID]store.Host{},
-		scans:     map[uuid.UUID]store.Scan{},
-		snapshots: map[uuid.UUID][]store.Snapshot{},
+		hosts:        map[uuid.UUID]store.Host{},
+		scans:        map[uuid.UUID]store.Scan{},
+		snapshots:    map[uuid.UUID][]store.Snapshot{},
+		profiles:     map[uuid.UUID]store.Profile{},
+		rules:        map[uuid.UUID]store.Rule{},
+		actions:      map[uuid.UUID]store.Action{},
+		actionTokens: map[uuid.UUID]string{},
 	}
 }
 

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -20,6 +22,7 @@ type hostStore interface {
 	FindHostBySystemID(ctx context.Context, systemID string) (store.Host, error)
 	InsertSnapshot(ctx context.Context, p store.InsertSnapshotParams) (store.Snapshot, error)
 	UpdateHostFacts(ctx context.Context, p store.UpdateHostFactsParams) (store.Host, error)
+	UpdateHostLabels(ctx context.Context, id uuid.UUID, labels map[string]string) (store.Host, error)
 }
 
 // Service is the thin layer over store that turns a scan's raw findings
@@ -274,5 +277,66 @@ func (s *Service) RecordInspection(ctx context.Context, m Manifest) (store.Snaps
 		return store.Snapshot{}, fmt.Errorf("denormalizing facts onto host %s: %w", host.ID, err)
 	}
 
+	if _, err := s.store.UpdateHostLabels(ctx, host.ID, MergeLabels(host.Labels, DeriveAutoLabels(m.Facts))); err != nil {
+		return store.Snapshot{}, fmt.Errorf("deriving labels onto host %s: %w", host.ID, err)
+	}
+
 	return snap, nil
+}
+
+// --- Label auto-derivation (docs/02-architecture.md §2: "a few
+// auto-derived from facts (vendor, arch, ...)") ---
+
+// AutoLabelKeys are the reserved, system-owned label keys. They are
+// (re)computed from facts on every inspection and always overwrite whatever
+// value the key held before — including a user-set value. User labels live
+// under any *other* key and are preserved verbatim across re-inspections;
+// the API layer rejects writes to reserved keys so the split stays clean
+// (auto keys are owned by the system, user keys by operators — separate,
+// reserved namespaces rather than a precedence fight).
+var AutoLabelKeys = []string{"vendor", "arch", "model"}
+
+// DeriveAutoLabels computes the system-owned labels from a manifest's facts:
+//
+//	vendor — lower(system.manufacturer)
+//	arch   — cpu.arch (as reported, e.g. "amd64")
+//	model  — system.product
+//
+// Keys whose source fact is empty are omitted (never an empty-string label).
+func DeriveAutoLabels(f Facts) map[string]string {
+	auto := map[string]string{}
+	if v := strings.TrimSpace(f.System.Manufacturer); v != "" {
+		auto["vendor"] = strings.ToLower(v)
+	}
+	if v := strings.TrimSpace(f.CPU.Arch); v != "" {
+		auto["arch"] = v
+	}
+	if v := strings.TrimSpace(f.System.Product); v != "" {
+		auto["model"] = v
+	}
+	return auto
+}
+
+// MergeLabels overlays the freshly derived auto labels onto a host's
+// existing labels: user keys are preserved, reserved keys are replaced (and
+// removed when the new derivation no longer produces them, so stale facts
+// don't linger). The inputs are not mutated.
+func MergeLabels(existing, auto map[string]string) map[string]string {
+	out := make(map[string]string, len(existing)+len(auto))
+	for k, v := range existing {
+		out[k] = v
+	}
+	for _, k := range AutoLabelKeys {
+		delete(out, k)
+	}
+	for k, v := range auto {
+		out[k] = v
+	}
+	return out
+}
+
+// IsAutoLabelKey reports whether key is one of the reserved system-owned
+// label keys — the API uses it to reject user writes to them.
+func IsAutoLabelKey(key string) bool {
+	return slices.Contains(AutoLabelKeys, key)
 }

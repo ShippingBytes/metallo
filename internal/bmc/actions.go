@@ -253,3 +253,37 @@ func (c *Connection) EjectVirtualMedia(ctx context.Context, systemID string) err
 func (c *Connection) findSystemNoCtx(systemID string) (*schemas.ComputerSystem, error) {
 	return c.findSystem(context.Background(), systemID)
 }
+
+// BootStatus is a point-in-time read of the pieces the action engine's
+// boot-from-disk verification cares about (docs/02-architecture.md §4 step
+// 3): power state, the current boot override target, and whether the CD
+// virtual media slot still holds an image.
+type BootStatus struct {
+	// PowerState is the Redfish PowerState string ("On", "Off", ...).
+	PowerState string
+	// OverrideTarget is the Redfish BootSourceOverrideTarget ("Hdd", "Cd",
+	// "None", ...).
+	OverrideTarget string
+	// MediaInserted reports whether the CD virtual media slot has an image
+	// inserted. False when no CD slot exists at all.
+	MediaInserted bool
+}
+
+// ReadBootStatus reads the System's power state, boot override target, and
+// CD virtual-media insertion state in one call.
+func (c *Connection) ReadBootStatus(ctx context.Context, systemID string) (BootStatus, error) {
+	sys, err := c.findSystem(ctx, systemID)
+	if err != nil {
+		return BootStatus{}, err
+	}
+	st := BootStatus{
+		PowerState:     string(sys.PowerState),
+		OverrideTarget: string(sys.Boot.BootSourceOverrideTarget),
+	}
+	// Media state is best-effort: a system with no CD slot is simply
+	// "nothing inserted".
+	if cd, cerr := c.cdMedia(systemID); cerr == nil && cd.Inserted != nil {
+		st.MediaInserted = *cd.Inserted
+	}
+	return st, nil
+}

@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/gianarb/prospect/internal/actions"
 	"github.com/gianarb/prospect/internal/api"
 	"github.com/gianarb/prospect/internal/auth"
 	"github.com/gianarb/prospect/internal/discovery"
@@ -153,6 +154,26 @@ func run(args []string, stdout *os.File) error {
 	secureCookies := fs.Bool("auth-secure-cookies", envOr("PROSPECT_AUTH_SECURE_COOKIES", "") == "true",
 		"set Secure on session cookies (env PROSPECT_AUTH_SECURE_COOKIES=true); enable behind TLS")
 
+	// --- Phase 3: reconciler + action engine (docs/03-roadmap.md Phase 3) ---
+	reconcileInterval := fs.Duration("reconcile-interval", 30*time.Second,
+		"reconciler tick interval (server mode)")
+	autoInspect := fs.Bool("auto-inspect", envOr("PROSPECT_AUTO_INSPECT", "true") != "false",
+		"automatically boot discovered hosts into the inspection ramdisk (env PROSPECT_AUTO_INSPECT=false to disable)")
+	engineWorkers := fs.Int("action-workers", 2, "concurrent action-engine workers")
+	bmcUser := fs.String("bmc-user", envOr("PROSPECT_BMC_USER", ""),
+		"BMC username the action engine authenticates with (env PROSPECT_BMC_USER); interim single credential set until BMCCredential sets land")
+	bmcPass := fs.String("bmc-pass", envOr("PROSPECT_BMC_PASS", ""),
+		"BMC password for --bmc-user (env PROSPECT_BMC_PASS)")
+	externalURL := fs.String("external-url", envOr("PROSPECT_EXTERNAL_URL", ""),
+		"control-plane base URL as provisioning GUESTS reach it, baked into boot media (e.g. http://10.0.2.2:8420 in the QEMU lab)")
+	localURL := fs.String("local-url", envOr("PROSPECT_LOCAL_URL", ""),
+		"base URL BMCs fetch boot ISOs from (defaults to --external-url)")
+	buildScript := fs.String("ramdisk-build-script", envOr("PROSPECT_RAMDISK_BUILD_SCRIPT", "ramdisk/build-iso.sh"),
+		"path to the boot-ISO builder script (interim until the ramdisk ships as an OCI artifact — docs/02 §4b)")
+	engineWorkDir := fs.String("action-work-dir", "", "scratch dir for built ISOs and seed tars (default: under the OS temp dir)")
+	inspectTimeout := fs.Duration("inspect-timeout", 20*time.Minute, "inspect action: boot-to-manifest timeout")
+	provisionTimeout := fs.Duration("provision-timeout", 30*time.Minute, "provision action: boot-to-terminal-report timeout")
+
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -199,6 +220,12 @@ func run(args []string, stdout *os.File) error {
 	// this phase — they run no HTTP API and no scans.
 	var obs *observability.Providers
 
+	// engine/reconciler are built in server/all mode below and started once
+	// the signal context exists (they stop on the same shutdown signal the
+	// HTTP server does).
+	var engine *actions.Engine
+	var reconciler *actions.Reconciler
+
 	// Server/all mode owns the control-plane state: connect to Postgres
 	// (fail fast if unreachable), build the inventory service and the
 	// discovery-backed scan runner, and mount the operator UI.
@@ -244,16 +271,47 @@ func run(args []string, stdout *os.File) error {
 
 		inv := inventory.New(st)
 		cfg.Store = st
+		cfg.Metrics = obs.Metrics
 		cfg.Runner = &scanRunner{inv: inv, logger: logger, timeout: *scanTimeout, metrics: obs.Metrics}
 		cfg.UI = ui.Handler(cfg)
 
-		// prospect_hosts_by_state (docs/02-architecture.md §7) needs a cheap
-		// COUNT(*)...GROUP BY state query so it can run on every scrape;
-		// internal/store only exposes ListHosts (a full table fetch), so
-		// there is nothing cheap to wire the gauge to yet. Skipped for
-		// Phase 1 — TODO: add a store.CountHostsByState-style query and call
-		// obs.RegisterHostsByState here once it exists.
-		logger.Info("prospect_hosts_by_state gauge not wired: no cheap count query in internal/store yet")
+		// prospect_hosts_by_state (docs/02-architecture.md §7): backed by
+		// store.CountHostsByState, a COUNT(*)...GROUP BY state — cheap enough
+		// to run on every Prometheus scrape.
+		if _, err := obs.RegisterHostsByState(func() map[string]int {
+			gaugeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			counts, err := st.CountHostsByState(gaugeCtx)
+			if err != nil {
+				logger.Warn("hosts-by-state gauge query failed", slog.String("error", err.Error()))
+				return nil
+			}
+			return counts
+		}); err != nil {
+			return fmt.Errorf("registering hosts-by-state gauge: %w", err)
+		}
+
+		// --- Phase 3: action engine + reconciler (server-side control loop) ---
+		engine = actions.NewEngine(actions.Config{
+			Store:            st,
+			Logger:           logger,
+			Workers:          *engineWorkers,
+			BMCUsername:      *bmcUser,
+			BMCPassword:      *bmcPass,
+			BuildISOScript:   *buildScript,
+			WorkDir:          *engineWorkDir,
+			ExternalURL:      *externalURL,
+			LocalURL:         *localURL,
+			InspectTimeout:   *inspectTimeout,
+			ProvisionTimeout: *provisionTimeout,
+		})
+		cfg.BootAssets = engine.BootAssetsHandler()
+		reconciler = actions.NewReconciler(actions.ReconcilerConfig{
+			Store:       st,
+			Logger:      logger,
+			Interval:    *reconcileInterval,
+			AutoInspect: *autoInspect,
+		})
 
 		authCtx, authCancel := context.WithTimeout(context.Background(), 30*time.Second)
 		authn, err := auth.New(authCtx, auth.Config{
@@ -314,6 +372,16 @@ func run(args []string, stdout *os.File) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	// The Phase 3 control loop: the engine claims and executes queued
+	// actions; the reconciler ticks the fleet (auto-inspect, rule
+	// evaluation, provision enqueue). Both stop on the shutdown signal.
+	if engine != nil {
+		go engine.Run(ctx)
+	}
+	if reconciler != nil {
+		go reconciler.Run(ctx)
+	}
 
 	serveErr := make(chan error, 1)
 	go func() {

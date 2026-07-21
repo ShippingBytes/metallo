@@ -44,6 +44,23 @@
   .pill.discovered { background: #e5e8ee; color: #55606f; }
   .pill.inspected { background: #dbe6fd; color: #1c4ed8; }
   .pill.available { background: #d7f5df; color: #1e7a3b; }
+  .pill.provisioning { background: #fff3cd; color: #8a6d00; }
+  .pill.provisioned { background: #d7f5df; color: #1e7a3b; }
+  .pill.ambiguous { background: #fde2c5; color: #b4530a; }
+  .pill.queued { background: #e5e8ee; color: #55606f; }
+  .pill.succeeded { background: #d7f5df; color: #1e7a3b; }
+  .pill.pinned { background: #ecdcfb; color: #6b21a8; }
+  .pill.profile { background: #dbe6fd; color: #1c4ed8; }
+  details.steps { font-size: .8rem; margin: .2rem 0 .4rem; }
+  details.steps summary { cursor: pointer; color: #55606f; }
+  ul.steplog { list-style: none; margin: .3rem 0 0; padding: 0; }
+  ul.steplog li { padding: .15rem 0; border-bottom: 1px dotted #eceef2; }
+  ul.steplog .at { color: #8a94a3; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .72rem; margin-right: .5rem; }
+  ul.steplog .step { font-weight: 600; margin-right: .5rem; }
+  .diffpanel { margin-top: .75rem; }
+  .diffpanel h3 { margin: .5rem 0 .25rem; font-size: .82rem; color: #55606f; }
+  .form-error { color: #c0392b; font-size: .85rem; margin: .4rem 0; }
+  select { width: 100%; font: inherit; padding: .4rem .5rem; border: 1px solid #ccd2da; border-radius: 5px; background: #fff; color: inherit; }
   a { color: #2f6df0; }
   .back-link { display: inline-block; margin-bottom: 1rem; font-size: .85rem; }
   dl.factlist { display: grid; grid-template-columns: max-content 1fr; gap: .35rem 1rem; margin: 0; font-size: .88rem; }
@@ -54,16 +71,25 @@
   @media (prefers-color-scheme: dark) {
     body { color: #e6e8ec; background: #10141b; }
     section { background: #182029; border-color: #26313d; }
-    textarea, input { background: #0e1319; border-color: #303b47; color: #e6e8ec; }
+    textarea, input, select { background: #0e1319; border-color: #303b47; color: #e6e8ec; }
     th, td { border-color: #232d38; }
     pre.manifest { background: #0e1319; border-color: #303b47; }
+    ul.steplog li { border-color: #232d38; }
   }
+  nav.top { margin-top: .4rem; font-size: .82rem; }
+  nav.top a { color: #cfe0ff; margin-right: 1rem; text-decoration: none; }
+  nav.top a:hover { text-decoration: underline; }
 </style>
 </head>
 <body>
 <header>
   <h1>Prospect</h1>
   <p>discovery-first bare-metal provisioning control plane · v0</p>
+  <nav class="top">
+    <a href="/">Hosts</a>
+    <a href="/profiles">Profiles</a>
+    <a href="/rules">Rules</a>
+  </nav>
 </header>
 {{end}}
 
@@ -72,5 +98,13 @@
 </html>{{end}}
 
 {{define "host_page"}}{{template "head" .}}<main>{{template "host_detail_content" .}}</main>
+</body>
+</html>{{end}}
+
+{{define "profiles_page"}}{{template "head" .}}<main>{{template "profiles_content" .}}</main>
+</body>
+</html>{{end}}
+
+{{define "rules_page"}}{{template "head" .}}<main>{{template "rules_content" .}}</main>
 </body>
 </html>{{end}}

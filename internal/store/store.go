@@ -94,6 +94,17 @@ type Host struct {
 	NICCount    *int       `json:"nic_count"`
 	GPUCount    *int       `json:"gpu_count"`
 	InspectedAt *time.Time `json:"inspected_at,omitempty"`
+
+	// Phase 3 provisioning columns (migration 0004): the desired profile
+	// (stamped by the reconciler when a rule matches, or set explicitly),
+	// what is actually on the disk (set only by a successful provision
+	// action), the rule-evaluation pin, and the labels map (freeform user
+	// keys merged with the system-owned auto-derived keys — see
+	// internal/inventory's label derivation).
+	DesiredProfileID     *uuid.UUID        `json:"desired_profile_id,omitempty"`
+	ProvisionedProfileID *uuid.UUID        `json:"provisioned_profile_id,omitempty"`
+	Pinned               bool              `json:"pinned"`
+	Labels               map[string]string `json:"labels"`
 }
 
 // UpsertHostParams is the input to UpsertHost.
@@ -181,6 +192,11 @@ func hostFromRow(r storedb.Host) Host {
 		NICCount:       fromPgInt32Ptr(r.NicCount),
 		GPUCount:       fromPgInt32Ptr(r.GpuCount),
 		InspectedAt:    optionalTimestamptz(r.InspectedAt),
+
+		DesiredProfileID:     optionalPgUUID(r.DesiredProfileID),
+		ProvisionedProfileID: optionalPgUUID(r.ProvisionedProfileID),
+		Pinned:               r.Pinned,
+		Labels:               labelsFromJSON(r.Labels),
 	}
 }
 

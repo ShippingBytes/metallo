@@ -39,6 +39,35 @@ type Store interface {
 	ListAuditEntries(ctx context.Context, limit int) ([]store.AuditEntry, error)
 	CreateInspectionToken(ctx context.Context, plaintext, createdBy string, ttl time.Duration) (store.InspectionToken, error)
 	ConsumeInspectionToken(ctx context.Context, plaintext string) (store.InspectionToken, error)
+
+	// Phase 3 provisioning (docs/03-roadmap.md Phase 3): host labels/pins,
+	// profiles, placement rules, and the actions surface. GetLatestSnapshot
+	// also makes this interface satisfy actions.DryRunStore, so the rules
+	// dry-run handler can hand cfg.Store straight to actions.DryRun.
+	UpdateHostLabels(ctx context.Context, id uuid.UUID, labels map[string]string) (store.Host, error)
+	SetHostPinned(ctx context.Context, id uuid.UUID, pinned bool) (store.Host, error)
+	SetHostDesiredProfile(ctx context.Context, id uuid.UUID, profileID *uuid.UUID) (store.Host, error)
+	GetLatestSnapshot(ctx context.Context, hostID uuid.UUID) (store.Snapshot, error)
+
+	CreateProfile(ctx context.Context, p store.ProfileParams) (store.Profile, error)
+	GetProfile(ctx context.Context, id uuid.UUID) (store.Profile, error)
+	ListProfiles(ctx context.Context) ([]store.Profile, error)
+	UpdateProfile(ctx context.Context, id uuid.UUID, p store.ProfileParams) (store.Profile, error)
+	DeleteProfile(ctx context.Context, id uuid.UUID) error
+
+	CreateRule(ctx context.Context, p store.RuleParams) (store.Rule, error)
+	GetRule(ctx context.Context, id uuid.UUID) (store.Rule, error)
+	ListRules(ctx context.Context) ([]store.Rule, error)
+	UpdateRule(ctx context.Context, id uuid.UUID, p store.RuleParams) (store.Rule, error)
+	DeleteRule(ctx context.Context, id uuid.UUID) error
+
+	CreateAction(ctx context.Context, p store.CreateActionParams) (store.Action, error)
+	GetAction(ctx context.Context, id uuid.UUID) (store.Action, error)
+	ListActions(ctx context.Context, limit int) ([]store.Action, error)
+	ListActionsByHost(ctx context.Context, hostID uuid.UUID) ([]store.Action, error)
+	CountActiveActionsByHost(ctx context.Context, hostID uuid.UUID) (int, error)
+	AuthenticateAction(ctx context.Context, id uuid.UUID, plaintext string) (store.Action, error)
+	AppendActionStep(ctx context.Context, id uuid.UUID, step, detail string) (store.Action, error)
 }
 
 // Credential is a BMC credential candidate submitted with a scan request.

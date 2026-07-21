@@ -26,10 +26,13 @@ type fakeHostStore struct {
 	snapshots []store.InsertSnapshotParams
 	// factsUpdates records every UpdateHostFacts call, in call order.
 	factsUpdates []store.UpdateHostFactsParams
+	// labelUpdates records every UpdateHostLabels call, in call order.
+	labelUpdates []map[string]string
 
 	findHostErr       error
 	insertSnapshotErr error
 	updateFactsErr    error
+	updateLabelsErr   error
 }
 
 func (f *fakeHostStore) UpsertHost(ctx context.Context, p store.UpsertHostParams) (store.Host, error) {
@@ -86,6 +89,17 @@ func (f *fakeHostStore) UpdateHostFacts(ctx context.Context, p store.UpdateHostF
 	h.GPUCount = p.GPUCount
 	now := time.Now()
 	h.InspectedAt = &now
+	f.hosts[strings.ToLower(h.SystemID)] = h
+	return h, nil
+}
+
+func (f *fakeHostStore) UpdateHostLabels(ctx context.Context, id uuid.UUID, labels map[string]string) (store.Host, error) {
+	if f.updateLabelsErr != nil {
+		return store.Host{}, f.updateLabelsErr
+	}
+	f.labelUpdates = append(f.labelUpdates, labels)
+	h := f.hosts[hostKeyByID(f.hosts, id)]
+	h.Labels = labels
 	f.hosts[strings.ToLower(h.SystemID)] = h
 	return h, nil
 }
@@ -330,5 +344,78 @@ func TestRecordInspectionStoreErrorPropagates(t *testing.T) {
 
 	if _, err := svc.RecordInspection(context.Background(), testManifest(systemID)); err == nil {
 		t.Fatal("expected error from InsertSnapshot failure, got nil")
+	}
+}
+
+func TestDeriveAutoLabelsAndMerge(t *testing.T) {
+	facts := Facts{
+		System: SystemFacts{Manufacturer: "QEMU", Product: "Standard PC (Q35)", Serial: "s"},
+		CPU:    CPUFacts{Arch: "amd64"},
+	}
+	auto := DeriveAutoLabels(facts)
+	want := map[string]string{"vendor": "qemu", "arch": "amd64", "model": "Standard PC (Q35)"}
+	for k, v := range want {
+		if auto[k] != v {
+			t.Errorf("auto[%q] = %q, want %q", k, auto[k], v)
+		}
+	}
+
+	// User labels survive; reserved keys are overwritten even if user-set;
+	// a reserved key that no longer derives is removed.
+	existing := map[string]string{
+		"team":   "ml",     // user label: preserved
+		"vendor": "forged", // reserved key: system wins
+		"model":  "stale",  // reserved key: recomputed
+	}
+	merged := MergeLabels(existing, auto)
+	if merged["team"] != "ml" {
+		t.Errorf("user label lost: %v", merged)
+	}
+	if merged["vendor"] != "qemu" || merged["model"] != "Standard PC (Q35)" {
+		t.Errorf("reserved keys not system-owned: %v", merged)
+	}
+	// Empty facts: reserved keys disappear, user keys stay.
+	merged2 := MergeLabels(merged, DeriveAutoLabels(Facts{}))
+	if _, ok := merged2["vendor"]; ok {
+		t.Errorf("stale reserved key lingered: %v", merged2)
+	}
+	if merged2["team"] != "ml" {
+		t.Errorf("user label lost on re-derive: %v", merged2)
+	}
+	// Inputs not mutated.
+	if existing["vendor"] != "forged" {
+		t.Errorf("MergeLabels mutated its input: %v", existing)
+	}
+}
+
+func TestRecordInspectionDerivesLabels(t *testing.T) {
+	hostID := uuid.New()
+	fs := &fakeHostStore{hosts: map[string]store.Host{
+		"sys-1": {ID: hostID, SystemID: "SYS-1", Labels: map[string]string{"team": "ml", "vendor": "old"}},
+	}}
+	svc := New(fs)
+
+	m := Manifest{
+		SchemaVersion: 1,
+		SystemUUID:    "sys-1",
+		CollectedAt:   time.Now(),
+		Facts: Facts{
+			System: SystemFacts{Manufacturer: "QEMU", Product: "q35", Serial: "s1"},
+			CPU:    CPUFacts{Arch: "amd64", Cores: 2},
+			Memory: MemoryFacts{TotalBytes: 1 << 30},
+		},
+	}
+	if _, err := svc.RecordInspection(context.Background(), m); err != nil {
+		t.Fatalf("RecordInspection: %v", err)
+	}
+	if len(fs.labelUpdates) != 1 {
+		t.Fatalf("labelUpdates = %d, want 1", len(fs.labelUpdates))
+	}
+	got := fs.labelUpdates[0]
+	if got["vendor"] != "qemu" || got["arch"] != "amd64" || got["model"] != "q35" {
+		t.Errorf("auto labels = %v", got)
+	}
+	if got["team"] != "ml" {
+		t.Errorf("user label lost: %v", got)
 	}
 }

@@ -11,6 +11,72 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const appendActionStep = `-- name: AppendActionStep :one
+UPDATE actions SET steps = steps || $1::jsonb WHERE id = $2
+RETURNING id, host_id, type, status, steps, error, created_by, token_hash, created_at, started_at, finished_at
+`
+
+type AppendActionStepParams struct {
+	Step []byte      `json:"step"`
+	ID   pgtype.UUID `json:"id"`
+}
+
+// steps is append-only: each entry is one {at, step, detail} object. The ||
+// jsonb concatenation appends without rewriting history.
+func (q *Queries) AppendActionStep(ctx context.Context, arg AppendActionStepParams) (Action, error) {
+	row := q.db.QueryRow(ctx, appendActionStep, arg.Step, arg.ID)
+	var i Action
+	err := row.Scan(
+		&i.ID,
+		&i.HostID,
+		&i.Type,
+		&i.Status,
+		&i.Steps,
+		&i.Error,
+		&i.CreatedBy,
+		&i.TokenHash,
+		&i.CreatedAt,
+		&i.StartedAt,
+		&i.FinishedAt,
+	)
+	return i, err
+}
+
+const claimQueuedAction = `-- name: ClaimQueuedAction :one
+UPDATE actions SET status = 'running', started_at = now()
+WHERE id = (
+    SELECT id FROM actions
+    WHERE status = 'queued'
+    ORDER BY created_at
+    FOR UPDATE SKIP LOCKED
+    LIMIT 1
+)
+RETURNING id, host_id, type, status, steps, error, created_by, token_hash, created_at, started_at, finished_at
+`
+
+// The engine's worker claim: oldest queued action, atomically flipped to
+// running. FOR UPDATE SKIP LOCKED makes concurrent workers (and concurrent
+// server replicas later) never double-claim and never queue behind each
+// other (docs/02-architecture.md §1: "work queues are Postgres tables").
+func (q *Queries) ClaimQueuedAction(ctx context.Context) (Action, error) {
+	row := q.db.QueryRow(ctx, claimQueuedAction)
+	var i Action
+	err := row.Scan(
+		&i.ID,
+		&i.HostID,
+		&i.Type,
+		&i.Status,
+		&i.Steps,
+		&i.Error,
+		&i.CreatedBy,
+		&i.TokenHash,
+		&i.CreatedAt,
+		&i.StartedAt,
+		&i.FinishedAt,
+	)
+	return i, err
+}
+
 const consumeInspectionToken = `-- name: ConsumeInspectionToken :one
 UPDATE inspection_tokens SET used_at = now()
 WHERE token_hash = $1
@@ -32,6 +98,123 @@ func (q *Queries) ConsumeInspectionToken(ctx context.Context, tokenHash []byte) 
 		&i.CreatedAt,
 		&i.ExpiresAt,
 		&i.UsedAt,
+	)
+	return i, err
+}
+
+const countActionsByHostAndType = `-- name: CountActionsByHostAndType :one
+SELECT count(*) FROM actions
+WHERE host_id = $1 AND type = $2
+`
+
+type CountActionsByHostAndTypeParams struct {
+	HostID pgtype.UUID `json:"host_id"`
+	Type   string      `json:"type"`
+}
+
+// Used by the reconciler's auto-inspect: a host is auto-inspected at most
+// once — any prior inspect action (even a failed one) suppresses re-enqueue,
+// so a failing inspection can never become a silent boot loop (docs/02 §4).
+// Operators retry explicitly via POST /api/v1/hosts/{id}/actions.
+func (q *Queries) CountActionsByHostAndType(ctx context.Context, arg CountActionsByHostAndTypeParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countActionsByHostAndType, arg.HostID, arg.Type)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countActiveActions = `-- name: CountActiveActions :one
+SELECT count(*) FROM actions WHERE status IN ('queued', 'running')
+`
+
+// The idempotency probe the fleet e2e uses: total in-flight work.
+func (q *Queries) CountActiveActions(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countActiveActions)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countActiveActionsByHost = `-- name: CountActiveActionsByHost :one
+SELECT count(*) FROM actions
+WHERE host_id = $1 AND status IN ('queued', 'running')
+`
+
+// "Active" = queued or running. The reconciler never enqueues work for a host
+// that already has an action in flight.
+func (q *Queries) CountActiveActionsByHost(ctx context.Context, hostID pgtype.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countActiveActionsByHost, hostID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countHostsByState = `-- name: CountHostsByState :many
+SELECT state, count(*) AS n FROM hosts GROUP BY state
+`
+
+type CountHostsByStateRow struct {
+	State string `json:"state"`
+	N     int64  `json:"n"`
+}
+
+// Cheap COUNT ... GROUP BY for the prospect_hosts_by_state gauge
+// (docs/02-architecture.md §7); runs on every Prometheus scrape.
+func (q *Queries) CountHostsByState(ctx context.Context) ([]CountHostsByStateRow, error) {
+	rows, err := q.db.Query(ctx, countHostsByState)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountHostsByStateRow
+	for rows.Next() {
+		var i CountHostsByStateRow
+		if err := rows.Scan(&i.State, &i.N); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const createAction = `-- name: CreateAction :one
+
+INSERT INTO actions (host_id, type, created_by, token_hash)
+VALUES ($1, $2, $3, $4)
+RETURNING id, host_id, type, status, steps, error, created_by, token_hash, created_at, started_at, finished_at
+`
+
+type CreateActionParams struct {
+	HostID    pgtype.UUID `json:"host_id"`
+	Type      string      `json:"type"`
+	CreatedBy string      `json:"created_by"`
+	TokenHash []byte      `json:"token_hash"`
+}
+
+// --- Actions: the Postgres work queue (docs/02-architecture.md §1/§4) ---
+func (q *Queries) CreateAction(ctx context.Context, arg CreateActionParams) (Action, error) {
+	row := q.db.QueryRow(ctx, createAction,
+		arg.HostID,
+		arg.Type,
+		arg.CreatedBy,
+		arg.TokenHash,
+	)
+	var i Action
+	err := row.Scan(
+		&i.ID,
+		&i.HostID,
+		&i.Type,
+		&i.Status,
+		&i.Steps,
+		&i.Error,
+		&i.CreatedBy,
+		&i.TokenHash,
+		&i.CreatedAt,
+		&i.StartedAt,
+		&i.FinishedAt,
 	)
 	return i, err
 }
@@ -64,6 +247,79 @@ func (q *Queries) CreateInspectionToken(ctx context.Context, arg CreateInspectio
 	return i, err
 }
 
+const createProfile = `-- name: CreateProfile :one
+
+INSERT INTO host_profiles (name, image_url, image_sha256, seed_user_data, description)
+VALUES ($1, $2, $3, $4, $5)
+RETURNING id, name, image_url, image_sha256, seed_user_data, description, created_at, updated_at
+`
+
+type CreateProfileParams struct {
+	Name         string  `json:"name"`
+	ImageUrl     string  `json:"image_url"`
+	ImageSha256  string  `json:"image_sha256"`
+	SeedUserData *string `json:"seed_user_data"`
+	Description  *string `json:"description"`
+}
+
+// --- Host profiles (docs/02-architecture.md §2 HostProfile) ---
+func (q *Queries) CreateProfile(ctx context.Context, arg CreateProfileParams) (HostProfile, error) {
+	row := q.db.QueryRow(ctx, createProfile,
+		arg.Name,
+		arg.ImageUrl,
+		arg.ImageSha256,
+		arg.SeedUserData,
+		arg.Description,
+	)
+	var i HostProfile
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.ImageUrl,
+		&i.ImageSha256,
+		&i.SeedUserData,
+		&i.Description,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const createRule = `-- name: CreateRule :one
+
+INSERT INTO placement_rules (name, priority, selector, profile_id)
+VALUES ($1, $2, $3, $4)
+RETURNING id, name, priority, selector, profile_id, created_at, updated_at
+`
+
+type CreateRuleParams struct {
+	Name      string      `json:"name"`
+	Priority  int32       `json:"priority"`
+	Selector  string      `json:"selector"`
+	ProfileID pgtype.UUID `json:"profile_id"`
+}
+
+// --- Placement rules (docs/02-architecture.md §2 PlacementRule) ---
+func (q *Queries) CreateRule(ctx context.Context, arg CreateRuleParams) (PlacementRule, error) {
+	row := q.db.QueryRow(ctx, createRule,
+		arg.Name,
+		arg.Priority,
+		arg.Selector,
+		arg.ProfileID,
+	)
+	var i PlacementRule
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Priority,
+		&i.Selector,
+		&i.ProfileID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const createScan = `-- name: CreateScan :one
 INSERT INTO scans (targets) VALUES ($1)
 RETURNING id, targets, status, found_endpoints, found_systems, error, started_at, finished_at
@@ -85,8 +341,32 @@ func (q *Queries) CreateScan(ctx context.Context, targets []string) (Scan, error
 	return i, err
 }
 
+const deleteProfile = `-- name: DeleteProfile :execrows
+DELETE FROM host_profiles WHERE id = $1
+`
+
+func (q *Queries) DeleteProfile(ctx context.Context, id pgtype.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteProfile, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteRule = `-- name: DeleteRule :execrows
+DELETE FROM placement_rules WHERE id = $1
+`
+
+func (q *Queries) DeleteRule(ctx context.Context, id pgtype.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteRule, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const findHostBySystemID = `-- name: FindHostBySystemID :one
-SELECT id, endpoint, system_id, vendor, model, serial, power_state, health, bmc_fw, redfish_version, state, first_seen, last_seen, raw, cpu_arch, cpu_model, cpu_cores, memory_bytes, disk_count, nic_count, gpu_count, inspected_at FROM hosts WHERE lower(system_id) = lower($1)
+SELECT id, endpoint, system_id, vendor, model, serial, power_state, health, bmc_fw, redfish_version, state, first_seen, last_seen, raw, cpu_arch, cpu_model, cpu_cores, memory_bytes, disk_count, nic_count, gpu_count, inspected_at, desired_profile_id, provisioned_profile_id, pinned, labels FROM hosts WHERE lower(system_id) = lower($1)
 `
 
 // Case-insensitive match against hosts.system_id, per
@@ -118,6 +398,41 @@ func (q *Queries) FindHostBySystemID(ctx context.Context, systemID string) (Host
 		&i.NicCount,
 		&i.GpuCount,
 		&i.InspectedAt,
+		&i.DesiredProfileID,
+		&i.ProvisionedProfileID,
+		&i.Pinned,
+		&i.Labels,
+	)
+	return i, err
+}
+
+const finishAction = `-- name: FinishAction :one
+UPDATE actions SET status = $1, error = $2, finished_at = now()
+WHERE id = $3
+RETURNING id, host_id, type, status, steps, error, created_by, token_hash, created_at, started_at, finished_at
+`
+
+type FinishActionParams struct {
+	Status string      `json:"status"`
+	Error  *string     `json:"error"`
+	ID     pgtype.UUID `json:"id"`
+}
+
+func (q *Queries) FinishAction(ctx context.Context, arg FinishActionParams) (Action, error) {
+	row := q.db.QueryRow(ctx, finishAction, arg.Status, arg.Error, arg.ID)
+	var i Action
+	err := row.Scan(
+		&i.ID,
+		&i.HostID,
+		&i.Type,
+		&i.Status,
+		&i.Steps,
+		&i.Error,
+		&i.CreatedBy,
+		&i.TokenHash,
+		&i.CreatedAt,
+		&i.StartedAt,
+		&i.FinishedAt,
 	)
 	return i, err
 }
@@ -163,8 +478,31 @@ func (q *Queries) FinishScan(ctx context.Context, arg FinishScanParams) (Scan, e
 	return i, err
 }
 
+const getAction = `-- name: GetAction :one
+SELECT id, host_id, type, status, steps, error, created_by, token_hash, created_at, started_at, finished_at FROM actions WHERE id = $1
+`
+
+func (q *Queries) GetAction(ctx context.Context, id pgtype.UUID) (Action, error) {
+	row := q.db.QueryRow(ctx, getAction, id)
+	var i Action
+	err := row.Scan(
+		&i.ID,
+		&i.HostID,
+		&i.Type,
+		&i.Status,
+		&i.Steps,
+		&i.Error,
+		&i.CreatedBy,
+		&i.TokenHash,
+		&i.CreatedAt,
+		&i.StartedAt,
+		&i.FinishedAt,
+	)
+	return i, err
+}
+
 const getHost = `-- name: GetHost :one
-SELECT id, endpoint, system_id, vendor, model, serial, power_state, health, bmc_fw, redfish_version, state, first_seen, last_seen, raw, cpu_arch, cpu_model, cpu_cores, memory_bytes, disk_count, nic_count, gpu_count, inspected_at FROM hosts WHERE id = $1
+SELECT id, endpoint, system_id, vendor, model, serial, power_state, health, bmc_fw, redfish_version, state, first_seen, last_seen, raw, cpu_arch, cpu_model, cpu_cores, memory_bytes, disk_count, nic_count, gpu_count, inspected_at, desired_profile_id, provisioned_profile_id, pinned, labels FROM hosts WHERE id = $1
 `
 
 func (q *Queries) GetHost(ctx context.Context, id pgtype.UUID) (Host, error) {
@@ -193,6 +531,10 @@ func (q *Queries) GetHost(ctx context.Context, id pgtype.UUID) (Host, error) {
 		&i.NicCount,
 		&i.GpuCount,
 		&i.InspectedAt,
+		&i.DesiredProfileID,
+		&i.ProvisionedProfileID,
+		&i.Pinned,
+		&i.Labels,
 	)
 	return i, err
 }
@@ -210,6 +552,45 @@ func (q *Queries) GetLatestSnapshot(ctx context.Context, hostID pgtype.UUID) (Ha
 		&i.TakenAt,
 		&i.SchemaVersion,
 		&i.Manifest,
+	)
+	return i, err
+}
+
+const getProfile = `-- name: GetProfile :one
+SELECT id, name, image_url, image_sha256, seed_user_data, description, created_at, updated_at FROM host_profiles WHERE id = $1
+`
+
+func (q *Queries) GetProfile(ctx context.Context, id pgtype.UUID) (HostProfile, error) {
+	row := q.db.QueryRow(ctx, getProfile, id)
+	var i HostProfile
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.ImageUrl,
+		&i.ImageSha256,
+		&i.SeedUserData,
+		&i.Description,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getRule = `-- name: GetRule :one
+SELECT id, name, priority, selector, profile_id, created_at, updated_at FROM placement_rules WHERE id = $1
+`
+
+func (q *Queries) GetRule(ctx context.Context, id pgtype.UUID) (PlacementRule, error) {
+	row := q.db.QueryRow(ctx, getRule, id)
+	var i PlacementRule
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Priority,
+		&i.Selector,
+		&i.ProfileID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
 	)
 	return i, err
 }
@@ -299,6 +680,78 @@ func (q *Queries) InsertSnapshot(ctx context.Context, arg InsertSnapshotParams) 
 	return i, err
 }
 
+const listActions = `-- name: ListActions :many
+SELECT id, host_id, type, status, steps, error, created_by, token_hash, created_at, started_at, finished_at FROM actions ORDER BY created_at DESC LIMIT $1
+`
+
+func (q *Queries) ListActions(ctx context.Context, lim int32) ([]Action, error) {
+	rows, err := q.db.Query(ctx, listActions, lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Action
+	for rows.Next() {
+		var i Action
+		if err := rows.Scan(
+			&i.ID,
+			&i.HostID,
+			&i.Type,
+			&i.Status,
+			&i.Steps,
+			&i.Error,
+			&i.CreatedBy,
+			&i.TokenHash,
+			&i.CreatedAt,
+			&i.StartedAt,
+			&i.FinishedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listActionsByHost = `-- name: ListActionsByHost :many
+SELECT id, host_id, type, status, steps, error, created_by, token_hash, created_at, started_at, finished_at FROM actions WHERE host_id = $1 ORDER BY created_at DESC
+`
+
+func (q *Queries) ListActionsByHost(ctx context.Context, hostID pgtype.UUID) ([]Action, error) {
+	rows, err := q.db.Query(ctx, listActionsByHost, hostID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Action
+	for rows.Next() {
+		var i Action
+		if err := rows.Scan(
+			&i.ID,
+			&i.HostID,
+			&i.Type,
+			&i.Status,
+			&i.Steps,
+			&i.Error,
+			&i.CreatedBy,
+			&i.TokenHash,
+			&i.CreatedAt,
+			&i.StartedAt,
+			&i.FinishedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAuditEntries = `-- name: ListAuditEntries :many
 SELECT id, at, principal, role, method, path, status, detail FROM audit_entries ORDER BY at DESC LIMIT $1
 `
@@ -334,7 +787,7 @@ func (q *Queries) ListAuditEntries(ctx context.Context, lim int32) ([]AuditEntry
 }
 
 const listHosts = `-- name: ListHosts :many
-SELECT id, endpoint, system_id, vendor, model, serial, power_state, health, bmc_fw, redfish_version, state, first_seen, last_seen, raw, cpu_arch, cpu_model, cpu_cores, memory_bytes, disk_count, nic_count, gpu_count, inspected_at FROM hosts ORDER BY first_seen DESC
+SELECT id, endpoint, system_id, vendor, model, serial, power_state, health, bmc_fw, redfish_version, state, first_seen, last_seen, raw, cpu_arch, cpu_model, cpu_cores, memory_bytes, disk_count, nic_count, gpu_count, inspected_at, desired_profile_id, provisioned_profile_id, pinned, labels FROM hosts ORDER BY first_seen DESC
 `
 
 func (q *Queries) ListHosts(ctx context.Context) ([]Host, error) {
@@ -369,6 +822,75 @@ func (q *Queries) ListHosts(ctx context.Context) ([]Host, error) {
 			&i.NicCount,
 			&i.GpuCount,
 			&i.InspectedAt,
+			&i.DesiredProfileID,
+			&i.ProvisionedProfileID,
+			&i.Pinned,
+			&i.Labels,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProfiles = `-- name: ListProfiles :many
+SELECT id, name, image_url, image_sha256, seed_user_data, description, created_at, updated_at FROM host_profiles ORDER BY name
+`
+
+func (q *Queries) ListProfiles(ctx context.Context) ([]HostProfile, error) {
+	rows, err := q.db.Query(ctx, listProfiles)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []HostProfile
+	for rows.Next() {
+		var i HostProfile
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.ImageUrl,
+			&i.ImageSha256,
+			&i.SeedUserData,
+			&i.Description,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRules = `-- name: ListRules :many
+SELECT id, name, priority, selector, profile_id, created_at, updated_at FROM placement_rules ORDER BY priority DESC, name
+`
+
+func (q *Queries) ListRules(ctx context.Context) ([]PlacementRule, error) {
+	rows, err := q.db.Query(ctx, listRules)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PlacementRule
+	for rows.Next() {
+		var i PlacementRule
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Priority,
+			&i.Selector,
+			&i.ProfileID,
+			&i.CreatedAt,
+			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -443,6 +965,268 @@ func (q *Queries) ListSnapshotsByHost(ctx context.Context, hostID pgtype.UUID) (
 	return items, nil
 }
 
+const markHostProvisioned = `-- name: MarkHostProvisioned :one
+UPDATE hosts SET state = 'provisioned', provisioned_profile_id = $1
+WHERE id = $2
+RETURNING id, endpoint, system_id, vendor, model, serial, power_state, health, bmc_fw, redfish_version, state, first_seen, last_seen, raw, cpu_arch, cpu_model, cpu_cores, memory_bytes, disk_count, nic_count, gpu_count, inspected_at, desired_profile_id, provisioned_profile_id, pinned, labels
+`
+
+type MarkHostProvisionedParams struct {
+	ProvisionedProfileID pgtype.UUID `json:"provisioned_profile_id"`
+	ID                   pgtype.UUID `json:"id"`
+}
+
+// Terminal success of a provision action: what the reconciler compared as
+// "desired" is now what is on the disk.
+func (q *Queries) MarkHostProvisioned(ctx context.Context, arg MarkHostProvisionedParams) (Host, error) {
+	row := q.db.QueryRow(ctx, markHostProvisioned, arg.ProvisionedProfileID, arg.ID)
+	var i Host
+	err := row.Scan(
+		&i.ID,
+		&i.Endpoint,
+		&i.SystemID,
+		&i.Vendor,
+		&i.Model,
+		&i.Serial,
+		&i.PowerState,
+		&i.Health,
+		&i.BmcFw,
+		&i.RedfishVersion,
+		&i.State,
+		&i.FirstSeen,
+		&i.LastSeen,
+		&i.Raw,
+		&i.CpuArch,
+		&i.CpuModel,
+		&i.CpuCores,
+		&i.MemoryBytes,
+		&i.DiskCount,
+		&i.NicCount,
+		&i.GpuCount,
+		&i.InspectedAt,
+		&i.DesiredProfileID,
+		&i.ProvisionedProfileID,
+		&i.Pinned,
+		&i.Labels,
+	)
+	return i, err
+}
+
+const setActionTokenHash = `-- name: SetActionTokenHash :one
+UPDATE actions SET token_hash = $1 WHERE id = $2
+RETURNING id, host_id, type, status, steps, error, created_by, token_hash, created_at, started_at, finished_at
+`
+
+type SetActionTokenHashParams struct {
+	TokenHash []byte      `json:"token_hash"`
+	ID        pgtype.UUID `json:"id"`
+}
+
+// The engine mints the per-action boot token at execution time (the
+// plaintext must exist when the boot ISO is built), storing only its hash.
+func (q *Queries) SetActionTokenHash(ctx context.Context, arg SetActionTokenHashParams) (Action, error) {
+	row := q.db.QueryRow(ctx, setActionTokenHash, arg.TokenHash, arg.ID)
+	var i Action
+	err := row.Scan(
+		&i.ID,
+		&i.HostID,
+		&i.Type,
+		&i.Status,
+		&i.Steps,
+		&i.Error,
+		&i.CreatedBy,
+		&i.TokenHash,
+		&i.CreatedAt,
+		&i.StartedAt,
+		&i.FinishedAt,
+	)
+	return i, err
+}
+
+const setHostDesiredProfile = `-- name: SetHostDesiredProfile :one
+UPDATE hosts SET desired_profile_id = $1 WHERE id = $2
+RETURNING id, endpoint, system_id, vendor, model, serial, power_state, health, bmc_fw, redfish_version, state, first_seen, last_seen, raw, cpu_arch, cpu_model, cpu_cores, memory_bytes, disk_count, nic_count, gpu_count, inspected_at, desired_profile_id, provisioned_profile_id, pinned, labels
+`
+
+type SetHostDesiredProfileParams struct {
+	DesiredProfileID pgtype.UUID `json:"desired_profile_id"`
+	ID               pgtype.UUID `json:"id"`
+}
+
+func (q *Queries) SetHostDesiredProfile(ctx context.Context, arg SetHostDesiredProfileParams) (Host, error) {
+	row := q.db.QueryRow(ctx, setHostDesiredProfile, arg.DesiredProfileID, arg.ID)
+	var i Host
+	err := row.Scan(
+		&i.ID,
+		&i.Endpoint,
+		&i.SystemID,
+		&i.Vendor,
+		&i.Model,
+		&i.Serial,
+		&i.PowerState,
+		&i.Health,
+		&i.BmcFw,
+		&i.RedfishVersion,
+		&i.State,
+		&i.FirstSeen,
+		&i.LastSeen,
+		&i.Raw,
+		&i.CpuArch,
+		&i.CpuModel,
+		&i.CpuCores,
+		&i.MemoryBytes,
+		&i.DiskCount,
+		&i.NicCount,
+		&i.GpuCount,
+		&i.InspectedAt,
+		&i.DesiredProfileID,
+		&i.ProvisionedProfileID,
+		&i.Pinned,
+		&i.Labels,
+	)
+	return i, err
+}
+
+const setHostDesiredProfileIfUnset = `-- name: SetHostDesiredProfileIfUnset :one
+UPDATE hosts SET desired_profile_id = $1
+WHERE id = $2 AND desired_profile_id IS NULL
+RETURNING id, endpoint, system_id, vendor, model, serial, power_state, health, bmc_fw, redfish_version, state, first_seen, last_seen, raw, cpu_arch, cpu_model, cpu_cores, memory_bytes, disk_count, nic_count, gpu_count, inspected_at, desired_profile_id, provisioned_profile_id, pinned, labels
+`
+
+type SetHostDesiredProfileIfUnsetParams struct {
+	DesiredProfileID pgtype.UUID `json:"desired_profile_id"`
+	ID               pgtype.UUID `json:"id"`
+}
+
+// The reconciler's rule-stamp: only fills an empty slot. A rule-driven CHANGE
+// of an existing desired profile is deliberately NOT applied here — that
+// requires explicit operator confirmation (docs/02 §2: "reprovisioning on
+// rule match change requires explicit confirmation"). No row returned means
+// the slot was already taken (or the host vanished).
+func (q *Queries) SetHostDesiredProfileIfUnset(ctx context.Context, arg SetHostDesiredProfileIfUnsetParams) (Host, error) {
+	row := q.db.QueryRow(ctx, setHostDesiredProfileIfUnset, arg.DesiredProfileID, arg.ID)
+	var i Host
+	err := row.Scan(
+		&i.ID,
+		&i.Endpoint,
+		&i.SystemID,
+		&i.Vendor,
+		&i.Model,
+		&i.Serial,
+		&i.PowerState,
+		&i.Health,
+		&i.BmcFw,
+		&i.RedfishVersion,
+		&i.State,
+		&i.FirstSeen,
+		&i.LastSeen,
+		&i.Raw,
+		&i.CpuArch,
+		&i.CpuModel,
+		&i.CpuCores,
+		&i.MemoryBytes,
+		&i.DiskCount,
+		&i.NicCount,
+		&i.GpuCount,
+		&i.InspectedAt,
+		&i.DesiredProfileID,
+		&i.ProvisionedProfileID,
+		&i.Pinned,
+		&i.Labels,
+	)
+	return i, err
+}
+
+const setHostPinned = `-- name: SetHostPinned :one
+UPDATE hosts SET pinned = $1 WHERE id = $2
+RETURNING id, endpoint, system_id, vendor, model, serial, power_state, health, bmc_fw, redfish_version, state, first_seen, last_seen, raw, cpu_arch, cpu_model, cpu_cores, memory_bytes, disk_count, nic_count, gpu_count, inspected_at, desired_profile_id, provisioned_profile_id, pinned, labels
+`
+
+type SetHostPinnedParams struct {
+	Pinned bool        `json:"pinned"`
+	ID     pgtype.UUID `json:"id"`
+}
+
+func (q *Queries) SetHostPinned(ctx context.Context, arg SetHostPinnedParams) (Host, error) {
+	row := q.db.QueryRow(ctx, setHostPinned, arg.Pinned, arg.ID)
+	var i Host
+	err := row.Scan(
+		&i.ID,
+		&i.Endpoint,
+		&i.SystemID,
+		&i.Vendor,
+		&i.Model,
+		&i.Serial,
+		&i.PowerState,
+		&i.Health,
+		&i.BmcFw,
+		&i.RedfishVersion,
+		&i.State,
+		&i.FirstSeen,
+		&i.LastSeen,
+		&i.Raw,
+		&i.CpuArch,
+		&i.CpuModel,
+		&i.CpuCores,
+		&i.MemoryBytes,
+		&i.DiskCount,
+		&i.NicCount,
+		&i.GpuCount,
+		&i.InspectedAt,
+		&i.DesiredProfileID,
+		&i.ProvisionedProfileID,
+		&i.Pinned,
+		&i.Labels,
+	)
+	return i, err
+}
+
+const setHostState = `-- name: SetHostState :one
+UPDATE hosts SET state = $1 WHERE id = $2
+RETURNING id, endpoint, system_id, vendor, model, serial, power_state, health, bmc_fw, redfish_version, state, first_seen, last_seen, raw, cpu_arch, cpu_model, cpu_cores, memory_bytes, disk_count, nic_count, gpu_count, inspected_at, desired_profile_id, provisioned_profile_id, pinned, labels
+`
+
+type SetHostStateParams struct {
+	State string      `json:"state"`
+	ID    pgtype.UUID `json:"id"`
+}
+
+// Lifecycle transitions are owned by the reconciler/action engine
+// (docs/02-architecture.md §2); this is their single write path.
+func (q *Queries) SetHostState(ctx context.Context, arg SetHostStateParams) (Host, error) {
+	row := q.db.QueryRow(ctx, setHostState, arg.State, arg.ID)
+	var i Host
+	err := row.Scan(
+		&i.ID,
+		&i.Endpoint,
+		&i.SystemID,
+		&i.Vendor,
+		&i.Model,
+		&i.Serial,
+		&i.PowerState,
+		&i.Health,
+		&i.BmcFw,
+		&i.RedfishVersion,
+		&i.State,
+		&i.FirstSeen,
+		&i.LastSeen,
+		&i.Raw,
+		&i.CpuArch,
+		&i.CpuModel,
+		&i.CpuCores,
+		&i.MemoryBytes,
+		&i.DiskCount,
+		&i.NicCount,
+		&i.GpuCount,
+		&i.InspectedAt,
+		&i.DesiredProfileID,
+		&i.ProvisionedProfileID,
+		&i.Pinned,
+		&i.Labels,
+	)
+	return i, err
+}
+
 const updateHostFacts = `-- name: UpdateHostFacts :one
 UPDATE hosts SET
     cpu_arch     = $1,
@@ -455,7 +1239,7 @@ UPDATE hosts SET
     state        = 'inspected',
     inspected_at = now()
 WHERE id = $8
-RETURNING id, endpoint, system_id, vendor, model, serial, power_state, health, bmc_fw, redfish_version, state, first_seen, last_seen, raw, cpu_arch, cpu_model, cpu_cores, memory_bytes, disk_count, nic_count, gpu_count, inspected_at
+RETURNING id, endpoint, system_id, vendor, model, serial, power_state, health, bmc_fw, redfish_version, state, first_seen, last_seen, raw, cpu_arch, cpu_model, cpu_cores, memory_bytes, disk_count, nic_count, gpu_count, inspected_at, desired_profile_id, provisioned_profile_id, pinned, labels
 `
 
 type UpdateHostFactsParams struct {
@@ -507,6 +1291,141 @@ func (q *Queries) UpdateHostFacts(ctx context.Context, arg UpdateHostFactsParams
 		&i.NicCount,
 		&i.GpuCount,
 		&i.InspectedAt,
+		&i.DesiredProfileID,
+		&i.ProvisionedProfileID,
+		&i.Pinned,
+		&i.Labels,
+	)
+	return i, err
+}
+
+const updateHostLabels = `-- name: UpdateHostLabels :one
+UPDATE hosts SET labels = $1 WHERE id = $2
+RETURNING id, endpoint, system_id, vendor, model, serial, power_state, health, bmc_fw, redfish_version, state, first_seen, last_seen, raw, cpu_arch, cpu_model, cpu_cores, memory_bytes, disk_count, nic_count, gpu_count, inspected_at, desired_profile_id, provisioned_profile_id, pinned, labels
+`
+
+type UpdateHostLabelsParams struct {
+	Labels []byte      `json:"labels"`
+	ID     pgtype.UUID `json:"id"`
+}
+
+// Full replacement of the labels map; the merge policy (system-owned auto
+// keys vs freeform user keys) is computed by the caller (internal/inventory,
+// internal/api) in Go, where it is testable.
+func (q *Queries) UpdateHostLabels(ctx context.Context, arg UpdateHostLabelsParams) (Host, error) {
+	row := q.db.QueryRow(ctx, updateHostLabels, arg.Labels, arg.ID)
+	var i Host
+	err := row.Scan(
+		&i.ID,
+		&i.Endpoint,
+		&i.SystemID,
+		&i.Vendor,
+		&i.Model,
+		&i.Serial,
+		&i.PowerState,
+		&i.Health,
+		&i.BmcFw,
+		&i.RedfishVersion,
+		&i.State,
+		&i.FirstSeen,
+		&i.LastSeen,
+		&i.Raw,
+		&i.CpuArch,
+		&i.CpuModel,
+		&i.CpuCores,
+		&i.MemoryBytes,
+		&i.DiskCount,
+		&i.NicCount,
+		&i.GpuCount,
+		&i.InspectedAt,
+		&i.DesiredProfileID,
+		&i.ProvisionedProfileID,
+		&i.Pinned,
+		&i.Labels,
+	)
+	return i, err
+}
+
+const updateProfile = `-- name: UpdateProfile :one
+UPDATE host_profiles SET
+    name           = $1,
+    image_url      = $2,
+    image_sha256   = $3,
+    seed_user_data = $4,
+    description    = $5,
+    updated_at     = now()
+WHERE id = $6
+RETURNING id, name, image_url, image_sha256, seed_user_data, description, created_at, updated_at
+`
+
+type UpdateProfileParams struct {
+	Name         string      `json:"name"`
+	ImageUrl     string      `json:"image_url"`
+	ImageSha256  string      `json:"image_sha256"`
+	SeedUserData *string     `json:"seed_user_data"`
+	Description  *string     `json:"description"`
+	ID           pgtype.UUID `json:"id"`
+}
+
+func (q *Queries) UpdateProfile(ctx context.Context, arg UpdateProfileParams) (HostProfile, error) {
+	row := q.db.QueryRow(ctx, updateProfile,
+		arg.Name,
+		arg.ImageUrl,
+		arg.ImageSha256,
+		arg.SeedUserData,
+		arg.Description,
+		arg.ID,
+	)
+	var i HostProfile
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.ImageUrl,
+		&i.ImageSha256,
+		&i.SeedUserData,
+		&i.Description,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const updateRule = `-- name: UpdateRule :one
+UPDATE placement_rules SET
+    name       = $1,
+    priority   = $2,
+    selector   = $3,
+    profile_id = $4,
+    updated_at = now()
+WHERE id = $5
+RETURNING id, name, priority, selector, profile_id, created_at, updated_at
+`
+
+type UpdateRuleParams struct {
+	Name      string      `json:"name"`
+	Priority  int32       `json:"priority"`
+	Selector  string      `json:"selector"`
+	ProfileID pgtype.UUID `json:"profile_id"`
+	ID        pgtype.UUID `json:"id"`
+}
+
+func (q *Queries) UpdateRule(ctx context.Context, arg UpdateRuleParams) (PlacementRule, error) {
+	row := q.db.QueryRow(ctx, updateRule,
+		arg.Name,
+		arg.Priority,
+		arg.Selector,
+		arg.ProfileID,
+		arg.ID,
+	)
+	var i PlacementRule
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Priority,
+		&i.Selector,
+		&i.ProfileID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
 	)
 	return i, err
 }
@@ -530,7 +1449,7 @@ ON CONFLICT (endpoint, system_id) DO UPDATE SET
     redfish_version = EXCLUDED.redfish_version,
     raw             = EXCLUDED.raw,
     last_seen       = now()
-RETURNING id, endpoint, system_id, vendor, model, serial, power_state, health, bmc_fw, redfish_version, state, first_seen, last_seen, raw, cpu_arch, cpu_model, cpu_cores, memory_bytes, disk_count, nic_count, gpu_count, inspected_at
+RETURNING id, endpoint, system_id, vendor, model, serial, power_state, health, bmc_fw, redfish_version, state, first_seen, last_seen, raw, cpu_arch, cpu_model, cpu_cores, memory_bytes, disk_count, nic_count, gpu_count, inspected_at, desired_profile_id, provisioned_profile_id, pinned, labels
 `
 
 type UpsertHostParams struct {
@@ -589,6 +1508,10 @@ func (q *Queries) UpsertHost(ctx context.Context, arg UpsertHostParams) (Host, e
 		&i.NicCount,
 		&i.GpuCount,
 		&i.InspectedAt,
+		&i.DesiredProfileID,
+		&i.ProvisionedProfileID,
+		&i.Pinned,
+		&i.Labels,
 	)
 	return i, err
 }

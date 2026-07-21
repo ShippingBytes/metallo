@@ -112,3 +112,165 @@ WHERE token_hash = @token_hash
   AND used_at IS NULL
   AND expires_at > now()
 RETURNING *;
+
+-- name: CountHostsByState :many
+-- Cheap COUNT ... GROUP BY for the prospect_hosts_by_state gauge
+-- (docs/02-architecture.md §7); runs on every Prometheus scrape.
+SELECT state, count(*) AS n FROM hosts GROUP BY state;
+
+-- name: UpdateHostLabels :one
+-- Full replacement of the labels map; the merge policy (system-owned auto
+-- keys vs freeform user keys) is computed by the caller (internal/inventory,
+-- internal/api) in Go, where it is testable.
+UPDATE hosts SET labels = @labels WHERE id = @id
+RETURNING *;
+
+-- name: SetHostPinned :one
+UPDATE hosts SET pinned = @pinned WHERE id = @id
+RETURNING *;
+
+-- name: SetHostState :one
+-- Lifecycle transitions are owned by the reconciler/action engine
+-- (docs/02-architecture.md §2); this is their single write path.
+UPDATE hosts SET state = @state WHERE id = @id
+RETURNING *;
+
+-- name: SetHostDesiredProfile :one
+UPDATE hosts SET desired_profile_id = @desired_profile_id WHERE id = @id
+RETURNING *;
+
+-- name: SetHostDesiredProfileIfUnset :one
+-- The reconciler's rule-stamp: only fills an empty slot. A rule-driven CHANGE
+-- of an existing desired profile is deliberately NOT applied here — that
+-- requires explicit operator confirmation (docs/02 §2: "reprovisioning on
+-- rule match change requires explicit confirmation"). No row returned means
+-- the slot was already taken (or the host vanished).
+UPDATE hosts SET desired_profile_id = @desired_profile_id
+WHERE id = @id AND desired_profile_id IS NULL
+RETURNING *;
+
+-- name: MarkHostProvisioned :one
+-- Terminal success of a provision action: what the reconciler compared as
+-- "desired" is now what is on the disk.
+UPDATE hosts SET state = 'provisioned', provisioned_profile_id = @provisioned_profile_id
+WHERE id = @id
+RETURNING *;
+
+-- --- Host profiles (docs/02-architecture.md §2 HostProfile) ---
+
+-- name: CreateProfile :one
+INSERT INTO host_profiles (name, image_url, image_sha256, seed_user_data, description)
+VALUES (@name, @image_url, @image_sha256, @seed_user_data, @description)
+RETURNING *;
+
+-- name: GetProfile :one
+SELECT * FROM host_profiles WHERE id = @id;
+
+-- name: ListProfiles :many
+SELECT * FROM host_profiles ORDER BY name;
+
+-- name: UpdateProfile :one
+UPDATE host_profiles SET
+    name           = @name,
+    image_url      = @image_url,
+    image_sha256   = @image_sha256,
+    seed_user_data = @seed_user_data,
+    description    = @description,
+    updated_at     = now()
+WHERE id = @id
+RETURNING *;
+
+-- name: DeleteProfile :execrows
+DELETE FROM host_profiles WHERE id = @id;
+
+-- --- Placement rules (docs/02-architecture.md §2 PlacementRule) ---
+
+-- name: CreateRule :one
+INSERT INTO placement_rules (name, priority, selector, profile_id)
+VALUES (@name, @priority, @selector, @profile_id)
+RETURNING *;
+
+-- name: GetRule :one
+SELECT * FROM placement_rules WHERE id = @id;
+
+-- name: ListRules :many
+SELECT * FROM placement_rules ORDER BY priority DESC, name;
+
+-- name: UpdateRule :one
+UPDATE placement_rules SET
+    name       = @name,
+    priority   = @priority,
+    selector   = @selector,
+    profile_id = @profile_id,
+    updated_at = now()
+WHERE id = @id
+RETURNING *;
+
+-- name: DeleteRule :execrows
+DELETE FROM placement_rules WHERE id = @id;
+
+-- --- Actions: the Postgres work queue (docs/02-architecture.md §1/§4) ---
+
+-- name: CreateAction :one
+INSERT INTO actions (host_id, type, created_by, token_hash)
+VALUES (@host_id, @type, @created_by, @token_hash)
+RETURNING *;
+
+-- name: GetAction :one
+SELECT * FROM actions WHERE id = @id;
+
+-- name: ListActions :many
+SELECT * FROM actions ORDER BY created_at DESC LIMIT @lim;
+
+-- name: ListActionsByHost :many
+SELECT * FROM actions WHERE host_id = @host_id ORDER BY created_at DESC;
+
+-- name: ClaimQueuedAction :one
+-- The engine's worker claim: oldest queued action, atomically flipped to
+-- running. FOR UPDATE SKIP LOCKED makes concurrent workers (and concurrent
+-- server replicas later) never double-claim and never queue behind each
+-- other (docs/02-architecture.md §1: "work queues are Postgres tables").
+UPDATE actions SET status = 'running', started_at = now()
+WHERE id = (
+    SELECT id FROM actions
+    WHERE status = 'queued'
+    ORDER BY created_at
+    FOR UPDATE SKIP LOCKED
+    LIMIT 1
+)
+RETURNING *;
+
+-- name: SetActionTokenHash :one
+-- The engine mints the per-action boot token at execution time (the
+-- plaintext must exist when the boot ISO is built), storing only its hash.
+UPDATE actions SET token_hash = @token_hash WHERE id = @id
+RETURNING *;
+
+-- name: AppendActionStep :one
+-- steps is append-only: each entry is one {at, step, detail} object. The ||
+-- jsonb concatenation appends without rewriting history.
+UPDATE actions SET steps = steps || @step::jsonb WHERE id = @id
+RETURNING *;
+
+-- name: FinishAction :one
+UPDATE actions SET status = @status, error = @error, finished_at = now()
+WHERE id = @id
+RETURNING *;
+
+-- name: CountActiveActionsByHost :one
+-- "Active" = queued or running. The reconciler never enqueues work for a host
+-- that already has an action in flight.
+SELECT count(*) FROM actions
+WHERE host_id = @host_id AND status IN ('queued', 'running');
+
+-- name: CountActionsByHostAndType :one
+-- Used by the reconciler's auto-inspect: a host is auto-inspected at most
+-- once — any prior inspect action (even a failed one) suppresses re-enqueue,
+-- so a failing inspection can never become a silent boot loop (docs/02 §4).
+-- Operators retry explicitly via POST /api/v1/hosts/{id}/actions.
+SELECT count(*) FROM actions
+WHERE host_id = @host_id AND type = @type;
+
+-- name: CountActiveActions :one
+-- The idempotency probe the fleet e2e uses: total in-flight work.
+SELECT count(*) FROM actions WHERE status IN ('queued', 'running');
