@@ -250,6 +250,30 @@ details.help[open] > summary { margin-bottom: .5rem; }
     <a href="/rules"{{if eq .ActiveNav "rules"}} aria-current="page"{{end}}>Rules</a>
   </nav>
 </header>
+<script>
+// Preserve the open/closed state of action step <details> across htmx polls.
+// The Actions section self-polls with an outerHTML swap while an action is in
+// flight; a fresh <details> defaults closed, so a step log you opened to watch
+// live would snap shut every refresh. Snapshot open ids before the swap,
+// restore them after settle. ids are stable per action (steps-<actionID>).
+(function () {
+  var open = {};
+  document.addEventListener('htmx:beforeSwap', function () {
+    var sec = document.getElementById('host-actions');
+    if (!sec) return;
+    sec.querySelectorAll('details.steps').forEach(function (d) {
+      if (d.open) open[d.id] = true; else delete open[d.id];
+    });
+  });
+  document.addEventListener('htmx:afterSettle', function () {
+    var sec = document.getElementById('host-actions');
+    if (!sec) return;
+    sec.querySelectorAll('details.steps').forEach(function (d) {
+      if (open[d.id]) d.open = true;
+    });
+  });
+})();
+</script>
 {{end}}
 
 {{define "base"}}{{template "head" .}}<main id="main">{{template "content" .}}</main>

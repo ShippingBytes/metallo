@@ -548,6 +548,30 @@ func TestHostDetailReInspectButtonForAdmin(t *testing.T) {
 	}
 }
 
+// TestHostDetailRunningActionStepsOpen asserts an in-flight action's step log
+// defaults to open (so an operator can watch steps live) and carries a stable
+// id for the open-state-preserving script to key off across htmx swaps.
+func TestHostDetailRunningActionStepsOpen(t *testing.T) {
+	fs := newFakeStore()
+	id := uuid.New()
+	aid := uuid.New()
+	fs.hosts[id] = store.Host{ID: id, Endpoint: "https://bmc1", SystemID: "sys1", State: "discovered"}
+	fs.actions[aid] = store.Action{
+		ID: aid, HostID: id, Type: store.ActionTypeInspect, Status: store.ActionRunning,
+		Steps: []store.ActionStep{{At: time.Now(), Step: "bmc-boot", Detail: "vmedia inserted"}},
+	}
+	h := Handler(api.Config{Store: fs})
+
+	req := withAdmin(httptest.NewRequest(http.MethodGet, "/hosts/"+id.String(), nil))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	body := rec.Body.String()
+	if !strings.Contains(body, `<details class="steps" id="steps-`+aid.String()+`" open>`) {
+		t.Errorf("expected the running action's steps <details> to be open with a stable id, body=%s", body)
+	}
+}
+
 // TestHostDetailNoReInspectButtonForViewer asserts viewers get no trigger.
 func TestHostDetailNoReInspectButtonForViewer(t *testing.T) {
 	fs := newFakeStore()

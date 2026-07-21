@@ -19,7 +19,7 @@
     </div>
     {{if .Error}}<p class="error">{{deref .Error}}</p>{{end}}
     {{if .Steps}}
-    <details class="steps" {{if .Error}}open{{end}}>
+    <details class="steps" id="steps-{{.ID}}" {{if or (eq .Status "queued") (eq .Status "running") .Error}}open{{end}}>
       <summary>{{len .Steps}} step(s)</summary>
       <ol class="steplog">
         {{range .Steps}}
