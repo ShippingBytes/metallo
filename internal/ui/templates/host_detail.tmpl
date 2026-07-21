@@ -1,6 +1,11 @@
 {{define "host_detail_content"}}
 <a class="back-link" href="/">&larr; back to hosts</a>
 
+<details class="help">
+  <summary>Host lifecycle, actions &amp; reconciler semantics</summary>
+  <div class="help-body">{{lifecycleHelp}}</div>
+</details>
+
 <section>
   <h2>Host {{shortID .Host.ID.String}}</h2>
   <dl class="factlist">

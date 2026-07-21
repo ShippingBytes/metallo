@@ -66,23 +66,19 @@ loop that makes discovery-first pay off:
   (never user-editable). **Labels** are freeform user intent, plus a small set
   auto-derived from facts so the common case needs no expressions.
 - **Selectors** are CEL expressions (a standard: Google-spec'd, used within
-  Kubernetes, native Go) over facts and labels:
+  Kubernetes, native Go) over facts and labels, for example:
 
   ```
-  # "NVIDIA DGX Spark boxes by MAC OUI get the arm64 image"
-  facts.nics.exists(n, oui(n.mac) in ["4C:BB:47", "44:49:C0", "74:25:54"])
-    && facts.cpu.arch == "arm64"
-
   # "big-memory Intel boxes run the burn-in action"
   labels["vendor"] == "intel" && facts.memory.total_bytes >= TiB(1)
   ```
 
-  The selector vocabulary (`facts.*` field names, the `labels` map, and the
-  `oui()` / `KiB()` / `MiB()` / `GiB()` / `TiB()` helper functions) is defined by
-  `internal/rules` — that package's `doc.go` and tests are the source of truth
-  for the exact syntax; the examples above are pinned to it by
-  `TestDocsExamples_DGXSpark` / `TestDocsExamples_BigIntel`.
-
+  The canonical selector grammar — the full `facts.*` schema, the `labels`
+  map, the `oui()` / `KiB()` / `MiB()` / `GiB()` / `TiB()` helper functions,
+  the auto-derived label keys, valid examples of increasing complexity, and
+  the gotchas — lives in `docs/reference/cel-selectors.md`. `internal/rules`
+  (`env.go`, `doc.go`, `engine_test.go`) is the code-level source of truth;
+  the reference page is pinned to it.
 - **PlacementRules** bind `selector → HostProfile` (or a recurring action) with
   an integer **priority**. The reconciler evaluates rules against every
   `available` host and stamps the winning profile into its DesiredState.
@@ -106,6 +102,10 @@ Transitions are driven by the reconciler comparing `DesiredState` vs
 `ObservedState`; `Action`s are explicit, auditable jobs with progress, logs, and
 a terminal result. A `provision` is internally an Action created by the
 reconciler when desired ≠ observed — one execution engine, two entry points.
+The detailed semantics — each state, the action step log, retry policy
+(inspect yes, provision no), and the "why didn't my rule change reprovision?"
+answer — live in `docs/reference/lifecycle-states.md`; a first-time-visitor
+overview is in `docs/reference/fleet-flow.md`.
 
 ## 3. Discovery pipeline (the wedge)
 

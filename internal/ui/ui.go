@@ -25,13 +25,17 @@ var embedFS embed.FS
 
 // funcMap holds the small set of presentation helpers the templates use.
 var funcMap = template.FuncMap{
-	"shortID":    shortID,
-	"deref":      deref,
-	"reltime":    reltime,
-	"strOrDash":  strOrDash,
-	"intOrDash":  intOrDash,
-	"gibOrDash":  gibOrDash,
-	"timeOrDash": timeOrDash,
+	"shortID":       shortID,
+	"deref":         deref,
+	"reltime":       reltime,
+	"strOrDash":     strOrDash,
+	"intOrDash":     intOrDash,
+	"gibOrDash":     gibOrDash,
+	"timeOrDash":    timeOrDash,
+	"celHelp":       celHelp,
+	"seedHelp":      seedHelp,
+	"lifecycleHelp": lifecycleHelp,
+	"flowHelp":      flowHelp,
 }
 
 // templates is parsed once at package init: base layout + hosts page +

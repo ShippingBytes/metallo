@@ -1,4 +1,9 @@
 {{define "content"}}
+<details class="help">
+  <summary>Fleet flow — discovery to provision</summary>
+  <div class="help-body">{{flowHelp}}</div>
+</details>
+
 <section class="scan">
   <h2>Start scan</h2>
   <form hx-post="/ui/scans" hx-target="#scan-status" hx-swap="innerHTML">

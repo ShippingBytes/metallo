@@ -68,6 +68,27 @@
   dl.factlist dd { margin: 0; }
   pre.manifest { background: #f1f3f6; border: 1px solid #e2e5ea; border-radius: 6px;
                  padding: .75rem 1rem; font-size: .78rem; overflow-x: auto; }
+  details.help { font-size: .88rem; margin: .2rem 0 .4rem; }
+  details.help > summary { cursor: pointer; color: #55606f; font-weight: 600;
+                          font-size: .82rem; list-style: revert; }
+  details.help[open] > summary { margin-bottom: .5rem; }
+  .help-body { color: #1a1a1a; line-height: 1.55; }
+  .help-body h1, .help-body h2, .help-body h3 { margin: .8rem 0 .35rem; }
+  .help-body h1 { font-size: 1.05rem; }
+  .help-body h2 { font-size: .98rem; text-transform: none; letter-spacing: 0; color: #14243a; }
+  .help-body h3 { font-size: .9rem; color: #55606f; }
+  .help-body p { margin: .35rem 0; }
+  .help-body ul, .help-body ol { margin: .35rem 0; padding-left: 1.25rem; }
+  .help-body li { margin: .15rem 0; }
+  .help-body code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+                   font-size: .8rem; background: #f1f3f6; padding: .05rem .25rem;
+                   border-radius: 3px; }
+  .help-body pre { background: #f1f3f6; border: 1px solid #e2e5ea; border-radius: 6px;
+                   padding: .6rem .8rem; font-size: .78rem; overflow-x: auto; margin: .5rem 0; }
+  .help-body pre code { background: none; padding: 0; border-radius: 0; }
+  .help-body table { width: 100%; border-collapse: collapse; margin: .5rem 0; font-size: .82rem; }
+  .help-body th, .help-body td { border: 1px solid #e2e5ea; padding: .25rem .45rem; text-align: left; }
+  .help-body th { background: #f1f3f6; }
   @media (prefers-color-scheme: dark) {
     body { color: #e6e8ec; background: #10141b; }
     section { background: #182029; border-color: #26313d; }
@@ -75,6 +96,13 @@
     th, td { border-color: #232d38; }
     pre.manifest { background: #0e1319; border-color: #303b47; }
     ul.steplog li { border-color: #232d38; }
+    .help-body { color: #e6e8ec; }
+    .help-body h2 { color: #cfe0ff; }
+    .help-body h3 { color: #9aa6b5; }
+    .help-body code { background: #0e1319; }
+    .help-body pre { background: #0e1319; border-color: #303b47; }
+    .help-body th { background: #0e1319; }
+    .help-body th, .help-body td { border-color: #303b47; }
   }
   nav.top { margin-top: .4rem; font-size: .82rem; }
   nav.top a { color: #cfe0ff; margin-right: 1rem; text-decoration: none; }
