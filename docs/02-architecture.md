@@ -43,9 +43,9 @@ v1 scale target (1 site, 1,000 hosts).
 ```
 Site 1──* Host                     -- physical server, the central entity
 Host 1──1 ObservedState            -- facts: structured, typed data from discovery/inspection
-                                   --   (cpu.arch, mem.bytes, nic[].mac/oui, gpu[].model, …)
+                                   --   (cpu.arch, memory.total_bytes, nics[].mac, pci_gpus[].description, …)
 Host 1──* Label                    -- freeform user key/values (team=ml, rack=b12) + a few
-                                   --   auto-derived from facts (vendor, arch, mac-oui)
+                                   --   auto-derived from facts (vendor, arch, model)
 Host 1──0..1 DesiredState          -- what the user wants (image, disks, network, firmware policy)
 Host 1──* Action                   -- tracked one-shot operations (provision, fw-update, wipe…)
 PlacementRule                      -- selector (over facts+labels) → HostProfile, with priority
@@ -70,12 +70,18 @@ loop that makes discovery-first pay off:
 
   ```
   # "NVIDIA DGX Spark boxes by MAC OUI get the arm64 image"
-  facts.nic.exists(n, n.oui in ["4C:BB:47", "44:49:C0", "74:25:54"])
+  facts.nics.exists(n, oui(n.mac) in ["4C:BB:47", "44:49:C0", "74:25:54"])
     && facts.cpu.arch == "arm64"
 
   # "big-memory Intel boxes run the burn-in action"
-  facts.cpu.vendor == "intel" && facts.mem.bytes >= 1Ti
+  labels["vendor"] == "intel" && facts.memory.total_bytes >= TiB(1)
   ```
+
+  The selector vocabulary (`facts.*` field names, the `labels` map, and the
+  `oui()` / `KiB()` / `MiB()` / `GiB()` / `TiB()` helper functions) is defined by
+  `internal/rules` — that package's `doc.go` and tests are the source of truth
+  for the exact syntax; the examples above are pinned to it by
+  `TestDocsExamples_DGXSpark` / `TestDocsExamples_BigIntel`.
 
 - **PlacementRules** bind `selector → HostProfile` (or a recurring action) with
   an integer **priority**. The reconciler evaluates rules against every

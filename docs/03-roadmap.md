@@ -38,7 +38,7 @@ The smallest thing a design partner runs in a real buildout.
 - Inspection ramdisk (buildroot/u-root + Go agent), served by agent; boot via
   Redfish virtual media with quirks overlays; iPXE/ProxyDHCP fallback path.
 - Manifest: NICs/MACs/LLDP, disks+SMART, CPU/NUMA, RAM, GPUs+topology, TPM —
-  stored as typed **facts**; auto-derived labels (vendor, arch, mac-oui) +
+  stored as typed **facts**; auto-derived labels (vendor, arch, model) +
   user labels; CEL selectors power `hosts list --where`.
 - Ramdisk pulled/versioned as an OCI artifact from the org's registry.
 - Versioned hardware snapshots (drift-diff foundation); `hosts inspect` action

@@ -91,6 +91,94 @@ type createScanRequest struct {
 	Credentials []Credential `json:"credentials"`
 }
 
+// Profile is the JSON shape of a host_profiles row, as returned by
+// GET /api/v1/profiles and GET /api/v1/profiles/{id} (and the body of
+// POST/PUT). It mirrors store.Profile.
+type Profile struct {
+	ID           uuid.UUID `json:"id"`
+	Name         string    `json:"name"`
+	ImageURL     string    `json:"image_url"`
+	ImageSHA256  string    `json:"image_sha256"`
+	SeedUserData string    `json:"seed_user_data,omitempty"`
+	Description  string    `json:"description,omitempty"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+// createProfileRequest is the body of POST /api/v1/profiles.
+type createProfileRequest struct {
+	Name         string `json:"name"`
+	ImageURL     string `json:"image_url"`
+	ImageSHA256  string `json:"image_sha256"`
+	SeedUserData string `json:"seed_user_data"`
+	Description  string `json:"description"`
+}
+
+// Rule is the JSON shape of a placement_rules row, as returned by
+// GET /api/v1/rules and GET /api/v1/rules/{id} (and the body of
+// POST/PUT). It mirrors store.Rule.
+type Rule struct {
+	ID        uuid.UUID `json:"id"`
+	Name      string    `json:"name"`
+	Priority  int       `json:"priority"`
+	Selector  string    `json:"selector"`
+	ProfileID uuid.UUID `json:"profile_id"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// createRuleRequest is the body of POST /api/v1/rules. ProfileID is a
+// UUID string, parsed by the server into uuid.UUID.
+type createRuleRequest struct {
+	Name      string `json:"name"`
+	Priority  int    `json:"priority"`
+	Selector  string `json:"selector"`
+	ProfileID string `json:"profile_id"`
+}
+
+// ActionStep is one entry of an action's append-only step log.
+type ActionStep struct {
+	At     time.Time `json:"at"`
+	Step   string    `json:"step"`
+	Detail string    `json:"detail,omitempty"`
+}
+
+// Action is the JSON shape of an actions row, as returned by
+// GET /api/v1/actions, GET /api/v1/actions/{id}, and
+// GET /api/v1/hosts/{id}/actions. It mirrors store.Action.
+type Action struct {
+	ID         uuid.UUID    `json:"id"`
+	HostID     uuid.UUID    `json:"host_id"`
+	Type       string       `json:"type"`
+	Status     string       `json:"status"`
+	Steps      []ActionStep `json:"steps"`
+	Error      *string      `json:"error,omitempty"`
+	CreatedBy  string       `json:"created_by"`
+	CreatedAt  time.Time    `json:"created_at"`
+	StartedAt  *time.Time   `json:"started_at,omitempty"`
+	FinishedAt *time.Time   `json:"finished_at,omitempty"`
+}
+
+// DryRunHost is one host's row in a dry-run bucket (internal/actions.DryRunHost).
+type DryRunHost struct {
+	HostID         string `json:"host_id"`
+	CurrentProfile string `json:"current_profile_id,omitempty"`
+	NewProfile     string `json:"new_profile_id,omitempty"`
+	Rule           string `json:"rule,omitempty"`
+}
+
+// DryRunResult is the response of POST /api/v1/rules/dry-run
+// (internal/actions.DryRunResult): the fleet-wide diff of what the stored
+// rule set would assign/change/clear against current desired-profile slots.
+type DryRunResult struct {
+	Counts      map[string]int `json:"counts"`
+	WouldAssign []DryRunHost   `json:"would_assign"`
+	WouldChange []DryRunHost   `json:"would_change"`
+	WouldClear  []DryRunHost   `json:"would_clear"`
+	Ambiguous   []DryRunHost   `json:"ambiguous"`
+	Skipped     int            `json:"skipped_no_facts"`
+}
+
 // errorResponse is the body shape of every non-2xx prospectd JSON response.
 type errorResponse struct {
 	Error string `json:"error"`

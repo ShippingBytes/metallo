@@ -31,6 +31,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		err = runHosts(args[1:], stdout, stderr)
 	case "scans":
 		err = runScans(args[1:], stdout, stderr)
+	case "profiles":
+		err = runProfiles(args[1:], stdout, stderr)
+	case "rules":
+		err = runRules(args[1:], stdout, stderr)
+	case "actions":
+		err = runActions(args[1:], stdout, stderr)
 	case "version":
 		err = runVersion(args[1:], stdout, stderr)
 	case "healthz":
@@ -58,6 +64,13 @@ Commands:
   scans list                   list discovery scans
   scans get <id>                show one scan
   scans start --targets ...    start a discovery scan
+  profiles list                list host profiles
+  profiles create              create a host profile (--name, --image-url, --image-sha256, ...)
+  rules list                   list placement rules
+  rules create                 create a placement rule (--name, --selector, --profile-id, ...)
+  rules dry-run                evaluate the stored rules over the fleet (no writes)
+  actions list                 list actions (add --host ID to filter to one host)
+  actions get <id>             show one action (with its step log)
   version                      show client and server version
   healthz                      check server liveness
 

@@ -20,6 +20,13 @@
 //	scans list [--json]
 //	scans get <id> [--json]
 //	scans start --targets ... [--cred user:pass]... [--json] [--wait]
+//	profiles list [--json]
+//	profiles create --name --image-url --image-sha256 [--seed-user-data TMPL | --seed-user-data-file PATH] [--description] [--json]
+//	rules list [--json]
+//	rules create --name --selector --profile-id [--priority N] [--json]
+//	rules dry-run [--json]
+//	actions list [--host ID] [--limit N] [--json]
+//	actions get <id> [--json]
 //	version [--json]
 //	healthz [--json]
 //

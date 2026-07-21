@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -195,6 +196,67 @@ func (c *Client) WaitForScan(ctx context.Context, id string, interval time.Durat
 		case <-time.After(interval):
 		}
 	}
+}
+
+// ListProfiles calls GET /api/v1/profiles.
+func (c *Client) ListProfiles(ctx context.Context) ([]Profile, error) {
+	var out []Profile
+	err := c.do(ctx, http.MethodGet, "/api/v1/profiles", nil, &out)
+	return out, err
+}
+
+// CreateProfile calls POST /api/v1/profiles and returns the created profile.
+func (c *Client) CreateProfile(ctx context.Context, p createProfileRequest) (Profile, error) {
+	var out Profile
+	err := c.do(ctx, http.MethodPost, "/api/v1/profiles", p, &out)
+	return out, err
+}
+
+// ListRules calls GET /api/v1/rules.
+func (c *Client) ListRules(ctx context.Context) ([]Rule, error) {
+	var out []Rule
+	err := c.do(ctx, http.MethodGet, "/api/v1/rules", nil, &out)
+	return out, err
+}
+
+// CreateRule calls POST /api/v1/rules and returns the created rule.
+func (c *Client) CreateRule(ctx context.Context, r createRuleRequest) (Rule, error) {
+	var out Rule
+	err := c.do(ctx, http.MethodPost, "/api/v1/rules", r, &out)
+	return out, err
+}
+
+// DryRunRules calls POST /api/v1/rules/dry-run and returns the fleet-wide
+// placement diff (no writes).
+func (c *Client) DryRunRules(ctx context.Context) (DryRunResult, error) {
+	var out DryRunResult
+	err := c.do(ctx, http.MethodPost, "/api/v1/rules/dry-run", nil, &out)
+	return out, err
+}
+
+// ListActions calls GET /api/v1/actions[?limit=N].
+func (c *Client) ListActions(ctx context.Context, limit int) ([]Action, error) {
+	path := "/api/v1/actions"
+	if limit > 0 {
+		path += "?limit=" + strconv.Itoa(limit)
+	}
+	var out []Action
+	err := c.do(ctx, http.MethodGet, path, nil, &out)
+	return out, err
+}
+
+// ListHostActions calls GET /api/v1/hosts/{id}/actions.
+func (c *Client) ListHostActions(ctx context.Context, hostID string) ([]Action, error) {
+	var out []Action
+	err := c.do(ctx, http.MethodGet, "/api/v1/hosts/"+hostID+"/actions", nil, &out)
+	return out, err
+}
+
+// GetAction calls GET /api/v1/actions/{id}.
+func (c *Client) GetAction(ctx context.Context, id string) (Action, error) {
+	var out Action
+	err := c.do(ctx, http.MethodGet, "/api/v1/actions/"+id, nil, &out)
+	return out, err
 }
 
 // shortID returns the first 8 hex characters of a UUID for compact table
