@@ -5,13 +5,13 @@
     <label>Name
       <input name="name" autocomplete="off" placeholder="qemu-lab-nodes">
     </label>
-    <div class="creds">
+    <div class="form-row">
       <label>Priority (higher wins; disagreeing ties park hosts as ambiguous)
         <input name="priority" autocomplete="off" value="10">
       </label>
       <label>Target profile
-        <select name="profile_id">
-          <option value="">— pick a profile —</option>
+        <select name="profile_id" required>
+          <option value="" disabled selected hidden>— pick a profile —</option>
           {{range .Profiles}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
         </select>
       </label>
@@ -21,7 +21,7 @@
     </label>
     <button type="submit" hx-disabled-elt="this">Create rule</button>
   </form>
-  {{if .Error}}<p class="form-error">{{.Error}}</p>{{end}}
+  {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
 </section>
 
 <details class="help">
@@ -32,8 +32,9 @@
 <section>
   <h2>Rules</h2>
   <table>
+    <caption>{{len .Rules}} rule(s)</caption>
     <thead>
-      <tr><th>Priority</th><th>Name</th><th>Selector</th><th>Profile</th><th>Created</th></tr>
+      <tr><th scope="col">Priority</th><th scope="col">Name</th><th scope="col">Selector</th><th scope="col">Profile</th><th scope="col">Created</th></tr>
     </thead>
     <tbody>
       {{$names := .ProfileNames}}
@@ -50,7 +51,6 @@
       {{end}}
     </tbody>
   </table>
-  <p class="count">{{len .Rules}} rule(s)</p>
 </section>
 
 <section>
@@ -58,7 +58,7 @@
   <form hx-post="/ui/rules/dry-run" hx-target="main" hx-swap="innerHTML">
     <button type="submit" hx-disabled-elt="this">Evaluate rules against the fleet (no writes)</button>
   </form>
-  {{if .DryRunError}}<p class="form-error">{{.DryRunError}}</p>{{end}}
+  {{if .DryRunError}}<p class="error">{{.DryRunError}}</p>{{end}}
   {{if .DryRun}}
   <div class="diffpanel">
     <p class="scan-line">
@@ -71,25 +71,25 @@
     </p>
     {{if .DryRun.WouldChange}}
     <h3>Would change (reprovision — requires explicit confirmation, never automatic)</h3>
-    <table><thead><tr><th>Host</th><th>Current profile</th><th>New profile</th><th>Rule</th></tr></thead><tbody>
+    <table><caption>Would change</caption><thead><tr><th scope="col">Host</th><th scope="col">Current profile</th><th scope="col">New profile</th><th scope="col">Rule</th></tr></thead><tbody>
       {{range .DryRun.WouldChange}}<tr><td class="mono">{{shortID .HostID}}</td><td class="mono">{{shortID .CurrentProfile}}</td><td class="mono">{{shortID .NewProfile}}</td><td>{{.Rule}}</td></tr>{{end}}
     </tbody></table>
     {{end}}
     {{if .DryRun.WouldAssign}}
     <h3>Would assign</h3>
-    <table><thead><tr><th>Host</th><th>New profile</th><th>Rule</th></tr></thead><tbody>
+    <table><caption>Would assign</caption><thead><tr><th scope="col">Host</th><th scope="col">New profile</th><th scope="col">Rule</th></tr></thead><tbody>
       {{range .DryRun.WouldAssign}}<tr><td class="mono">{{shortID .HostID}}</td><td class="mono">{{shortID .NewProfile}}</td><td>{{.Rule}}</td></tr>{{end}}
     </tbody></table>
     {{end}}
     {{if .DryRun.WouldClear}}
     <h3>Would clear</h3>
-    <table><thead><tr><th>Host</th><th>Current profile</th></tr></thead><tbody>
+    <table><caption>Would clear</caption><thead><tr><th scope="col">Host</th><th scope="col">Current profile</th></tr></thead><tbody>
       {{range .DryRun.WouldClear}}<tr><td class="mono">{{shortID .HostID}}</td><td class="mono">{{shortID .CurrentProfile}}</td></tr>{{end}}
     </tbody></table>
     {{end}}
     {{if .DryRun.Ambiguous}}
     <h3>Ambiguous (tied rules disagree — parked, nothing provisioned)</h3>
-    <table><thead><tr><th>Host</th></tr></thead><tbody>
+    <table><caption>Ambiguous</caption><thead><tr><th scope="col">Host</th></tr></thead><tbody>
       {{range .DryRun.Ambiguous}}<tr><td class="mono">{{shortID .HostID}}</td></tr>{{end}}
     </tbody></table>
     {{end}}

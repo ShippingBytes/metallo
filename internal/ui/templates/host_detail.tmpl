@@ -1,5 +1,5 @@
 {{define "host_detail_content"}}
-<a class="back-link" href="/">&larr; back to hosts</a>
+<a class="back-link" href="/"><span aria-hidden="true">&larr;</span> back to hosts</a>
 
 <details class="help">
   <summary>Host lifecycle, actions &amp; reconciler semantics</summary>
@@ -49,7 +49,7 @@
       <strong>{{.Type}}</strong>
       <span class="muted">{{reltime .CreatedAt}} · {{.CreatedBy}} · finished {{timeOrDash .FinishedAt}}</span>
     </div>
-    {{if .Error}}<p class="action-error">{{deref .Error}}</p>{{end}}
+    {{if .Error}}<p class="error">{{deref .Error}}</p>{{end}}
     {{if .Steps}}
     <details class="steps" {{if .Error}}open{{end}}>
       <summary>{{len .Steps}} step(s)</summary>
@@ -79,7 +79,8 @@
 <section>
   <h2>Snapshots</h2>
   <table>
-    <thead><tr><th>Taken at</th><th>Schema version</th></tr></thead>
+    <caption>{{len .Snapshots}} snapshot(s)</caption>
+    <thead><tr><th scope="col">Taken at</th><th scope="col">Schema version</th></tr></thead>
     <tbody>
       {{range .Snapshots}}
       <tr>
@@ -91,6 +92,5 @@
       {{end}}
     </tbody>
   </table>
-  <p class="count">{{len .Snapshots}} snapshot(s)</p>
 </section>
 {{end}}

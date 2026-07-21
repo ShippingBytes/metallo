@@ -1,10 +1,11 @@
 {{define "hosts_table"}}<table>
+  <caption>{{len .}} host(s)</caption>
   <thead>
     <tr>
-      <th>Endpoint</th><th>System</th><th>Vendor</th><th>Model</th>
-      <th>Serial</th><th>State</th><th>Power</th><th>Health</th>
-      <th>Arch</th><th>Cores</th><th>Mem</th><th>Disks</th><th>NICs</th>
-      <th>Last seen</th>
+      <th scope="col">Endpoint</th><th scope="col">System</th><th scope="col">Vendor</th><th scope="col">Model</th>
+      <th scope="col">Serial</th><th scope="col">State</th><th scope="col">Power</th><th scope="col">Health</th>
+      <th scope="col">Arch</th><th scope="col">Cores</th><th scope="col">Mem</th><th scope="col">Disks</th><th scope="col">NICs</th>
+      <th scope="col">Last seen</th>
     </tr>
   </thead>
   <tbody>
@@ -32,5 +33,4 @@
     <tr><td colspan="14" class="muted">No hosts yet — start a scan above.</td></tr>
     {{end}}
   </tbody>
-</table>
-<p class="count">{{len .}} host(s)</p>{{end}}
+</table>{{end}}

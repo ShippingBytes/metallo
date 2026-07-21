@@ -19,7 +19,7 @@
     </label>
     <button type="submit" hx-disabled-elt="this">Create profile</button>
   </form>
-  {{if .Error}}<p class="form-error">{{.Error}}</p>{{end}}
+  {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
 </section>
 
 <details class="help">
@@ -30,8 +30,9 @@
 <section>
   <h2>Profiles</h2>
   <table>
+    <caption>{{len .Profiles}} profile(s)</caption>
     <thead>
-      <tr><th>Name</th><th>Image</th><th>SHA-256</th><th>Seed</th><th>Description</th><th>Created</th></tr>
+      <tr><th scope="col">Name</th><th scope="col">Image</th><th scope="col">SHA-256</th><th scope="col">Seed</th><th scope="col">Description</th><th scope="col">Created</th></tr>
     </thead>
     <tbody>
       {{range .Profiles}}
@@ -48,6 +49,5 @@
       {{end}}
     </tbody>
   </table>
-  <p class="count">{{len .Profiles}} profile(s)</p>
 </section>
 {{end}}
