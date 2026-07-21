@@ -17,7 +17,7 @@
     <label>Description
       <input name="description" autocomplete="off">
     </label>
-    <button type="submit">Create profile</button>
+    <button type="submit" hx-disabled-elt="this">Create profile</button>
   </form>
   {{if .Error}}<p class="form-error">{{.Error}}</p>{{end}}
 </section>

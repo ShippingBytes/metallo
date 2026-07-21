@@ -18,14 +18,30 @@
         <input name="password" type="password" autocomplete="off">
       </label>
     </div>
-    <button type="submit">Start scan</button>
+    <button type="submit" hx-disabled-elt="this">Start scan</button>
   </form>
   <div id="scan-status">{{template "scan_status" .Scan}}</div>
 </section>
 
 <section class="hosts">
   <h2>Hosts</h2>
-  <div id="hosts-table" hx-get="/partials/hosts" hx-trigger="every 3s" hx-swap="innerHTML">
+  <form id="host-filters" class="filters" hx-get="/partials/hosts" hx-target="#hosts-table" hx-trigger="change, keyup changed delay:300ms" hx-swap="innerHTML">
+    <label>State
+      <select name="state">
+        <option value="all"{{if or (eq .StateFilter "") (eq .StateFilter "all")}} selected{{end}}>All</option>
+        <option value="failed"{{if eq .StateFilter "failed"}} selected{{end}}>failed</option>
+        <option value="ambiguous"{{if eq .StateFilter "ambiguous"}} selected{{end}}>ambiguous</option>
+        <option value="provisioning"{{if eq .StateFilter "provisioning"}} selected{{end}}>provisioning</option>
+        <option value="provisioned"{{if eq .StateFilter "provisioned"}} selected{{end}}>provisioned</option>
+        <option value="inspected"{{if eq .StateFilter "inspected"}} selected{{end}}>inspected</option>
+        <option value="discovered"{{if eq .StateFilter "discovered"}} selected{{end}}>discovered</option>
+      </select>
+    </label>
+    <label>Search
+      <input name="q" value="{{.QFilter}}" placeholder="endpoint, serial, model, vendor" autocomplete="off">
+    </label>
+  </form>
+  <div id="hosts-table" class="table-scroll" hx-get="/partials/hosts" hx-trigger="every 3s" hx-swap="innerHTML" hx-include="#host-filters input, #host-filters select">
     {{template "hosts_table" .Hosts}}
   </div>
 </section>

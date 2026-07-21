@@ -101,6 +101,7 @@ h3 { margin: .5rem 0 .25rem; font-size: .85rem; color: var(--ink); text-wrap: ba
 nav.top { margin-top: .4rem; font-size: .82rem; }
 nav.top a { color: var(--header-fg); opacity: .85; margin-right: 1rem; text-decoration: none; }
 nav.top a:hover { text-decoration: underline; opacity: 1; }
+nav.top a[aria-current="page"] { opacity: 1; text-decoration: underline; }
 
 /* --- forms --- */
 form label { display: block; font-size: .8rem; color: var(--muted); margin-bottom: .5rem; }
@@ -112,16 +113,22 @@ input, textarea, select {
 input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 .creds { display: flex; gap: .75rem; }
 .creds label { flex: 1; }
+.filters { display: flex; gap: .75rem; align-items: end; margin-bottom: var(--space-3); flex-wrap: wrap; }
+.filters label { margin-bottom: 0; }
 button {
   margin-top: .5rem; padding: .45rem 1rem; font: inherit; font-weight: 600;
   color: var(--on-primary); background: var(--primary); border: 0;
   border-radius: var(--radius-sm); cursor: pointer;
 }
 button:hover { background: var(--primary-hover); }
+button:active { background: var(--primary-hover); }
+button[disabled] { opacity: .5; cursor: not-allowed; }
+button.htmx-request { opacity: .7; }
 :focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 
 /* --- tables --- */
 table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+.table-scroll { overflow-x: auto; }
 th, td { text-align: left; padding: .4rem .55rem; border-bottom: 1px solid var(--border); }
 th { font-size: .7rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
 
@@ -229,9 +236,9 @@ details.help[open] > summary { margin-bottom: .5rem; }
   <h1>Prospect</h1>
   <p>discovery-first bare-metal provisioning control plane · v0</p>
   <nav class="top">
-    <a href="/">Hosts</a>
-    <a href="/profiles">Profiles</a>
-    <a href="/rules">Rules</a>
+    <a href="/"{{if eq .ActiveNav "hosts"}} aria-current="page"{{end}}>Hosts</a>
+    <a href="/profiles"{{if eq .ActiveNav "profiles"}} aria-current="page"{{end}}>Profiles</a>
+    <a href="/rules"{{if eq .ActiveNav "rules"}} aria-current="page"{{end}}>Rules</a>
   </nav>
 </header>
 {{end}}

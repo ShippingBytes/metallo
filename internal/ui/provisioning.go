@@ -20,8 +20,9 @@ import (
 
 // profilesPageData is the model for the profiles page.
 type profilesPageData struct {
-	Profiles []store.Profile
-	Error    string
+	Profiles  []store.Profile
+	Error     string
+	ActiveNav string
 }
 
 // profilesPage renders GET /profiles.
@@ -35,7 +36,7 @@ func (h *handlers) renderProfilesPage(w http.ResponseWriter, r *http.Request, fo
 		h.fail(w, "listing profiles", err)
 		return
 	}
-	data := profilesPageData{Profiles: profiles, Error: formErr}
+	data := profilesPageData{Profiles: profiles, Error: formErr, ActiveNav: "profiles"}
 	name := "profiles_page"
 	if isHTMX(r) {
 		name = "profiles_content"
@@ -77,6 +78,7 @@ type rulesPageData struct {
 	Error        string
 	DryRun       *actions.DryRunResult
 	DryRunError  string
+	ActiveNav    string
 }
 
 // rulesPage renders GET /rules.
@@ -85,6 +87,7 @@ func (h *handlers) rulesPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handlers) renderRulesPage(w http.ResponseWriter, r *http.Request, data rulesPageData) {
+	data.ActiveNav = "rules"
 	rules, err := h.cfg.Store.ListRules(r.Context())
 	if err != nil {
 		h.fail(w, "listing rules", err)

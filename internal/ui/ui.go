@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -94,6 +95,9 @@ type pageData struct {
 	Scan            *store.Scan
 	DefaultTarget   string
 	DefaultUsername string
+	ActiveNav       string
+	StateFilter     string
+	QFilter         string
 }
 
 // index renders the hosts page. Per docs/notes/htmx-go-patterns.md item 2,
@@ -105,10 +109,15 @@ func (h *handlers) index(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, "listing hosts", err)
 		return
 	}
+	state := r.URL.Query().Get("state")
+	q := r.URL.Query().Get("q")
 	data := pageData{
-		Hosts:         hosts,
+		Hosts:         filterHosts(hosts, state, q),
 		Scan:          h.latestScan(r),
 		DefaultTarget: "127.0.0.1:8000",
+		ActiveNav:     "hosts",
+		StateFilter:   state,
+		QFilter:       q,
 	}
 
 	name := "base"
@@ -125,7 +134,9 @@ func (h *handlers) hostsTable(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, "listing hosts", err)
 		return
 	}
-	h.render(w, "hosts_table", hosts)
+	state := r.URL.Query().Get("state")
+	q := r.URL.Query().Get("q")
+	h.render(w, "hosts_table", filterHosts(hosts, state, q))
 }
 
 // hostDetailData is the model for the host detail page: summary facts (on
@@ -140,6 +151,7 @@ type hostDetailData struct {
 	// DesiredProfile / ProvisionedProfile are display names ("" when unset).
 	DesiredProfile     string
 	ProvisionedProfile string
+	ActiveNav          string
 }
 
 // hostDetail renders GET /hosts/{id}: summary facts, the latest inspection
@@ -167,7 +179,7 @@ func (h *handlers) hostDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	data := hostDetailData{Host: host, Snapshots: snapshots}
+	data := hostDetailData{Host: host, Snapshots: snapshots, ActiveNav: "hosts"}
 	if len(snapshots) > 0 {
 		// ListSnapshotsByHost returns newest-first (store.go), so the first
 		// element is the latest manifest.
@@ -305,6 +317,45 @@ func deref(s *string) string {
 		return ""
 	}
 	return *s
+}
+
+// filterHosts narrows the fleet to one state and a case-insensitive
+// substring over endpoint/serial/model/vendor, then sorts failures-first
+// (failed, ambiguous, in-flight, then the rest in stable order) so the
+// operator sees what needs attention before the calm majority.
+func filterHosts(hosts []store.Host, state, q string) []store.Host {
+	q = strings.ToLower(strings.TrimSpace(q))
+	var out []store.Host
+	for _, h := range hosts {
+		if state != "" && state != "all" && h.State != state {
+			continue
+		}
+		if q != "" {
+			hay := strings.ToLower(h.Endpoint + " " + deref(h.Serial) + " " + deref(h.Model) + " " + deref(h.Vendor))
+			if !strings.Contains(hay, q) {
+				continue
+			}
+		}
+		out = append(out, h)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return severity(out[i].State) > severity(out[j].State) })
+	return out
+}
+
+// severity orders states failures-first: failed/ambiguous highest, calm lowest.
+func severity(s string) int {
+	switch s {
+	case "failed":
+		return 5
+	case "ambiguous":
+		return 4
+	case "provisioning":
+		return 3
+	case "provisioned", "inspected", "discovered":
+		return 1
+	default:
+		return 0
+	}
 }
 
 // strOrDash renders a nullable string column: an em-dash before the host has

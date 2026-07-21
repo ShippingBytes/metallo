@@ -19,7 +19,7 @@
     <label>Selector (CEL over facts + labels)
       <textarea name="selector" rows="2" class="mono" placeholder='labels["vendor"] == "qemu" &amp;&amp; facts.memory.total_bytes >= GiB(1)'></textarea>
     </label>
-    <button type="submit">Create rule</button>
+    <button type="submit" hx-disabled-elt="this">Create rule</button>
   </form>
   {{if .Error}}<p class="form-error">{{.Error}}</p>{{end}}
 </section>
@@ -56,7 +56,7 @@
 <section>
   <h2>Fleet dry-run</h2>
   <form hx-post="/ui/rules/dry-run" hx-target="main" hx-swap="innerHTML">
-    <button type="submit">Evaluate rules against the fleet (no writes)</button>
+    <button type="submit" hx-disabled-elt="this">Evaluate rules against the fleet (no writes)</button>
   </form>
   {{if .DryRunError}}<p class="form-error">{{.DryRunError}}</p>{{end}}
   {{if .DryRun}}
