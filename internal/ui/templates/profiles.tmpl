@@ -32,20 +32,24 @@
   <table>
     <caption>{{len .Profiles}} profile(s)</caption>
     <thead>
-      <tr><th scope="col">Name</th><th scope="col">Image</th><th scope="col">SHA-256</th><th scope="col">Seed</th><th scope="col">Description</th><th scope="col">Created</th></tr>
+      <tr><th scope="col">Name</th><th scope="col">Image</th><th scope="col">SHA-256</th><th scope="col">Seed</th><th scope="col">Description</th><th scope="col">Created</th>{{if .IsAdmin}}<th scope="col">Actions</th>{{end}}</tr>
     </thead>
     <tbody>
       {{range .Profiles}}
-      <tr>
+      <tr id="profile-{{.ID}}">
         <td><span class="pill profile">{{.Name}}</span></td>
         <td class="mono">{{.ImageURL}}</td>
         <td class="mono">{{shortID .ImageSHA256}}…</td>
         <td>{{if .SeedUserData}}yes{{else}}<span class="muted">—</span>{{end}}</td>
         <td>{{.Description}}</td>
         <td class="muted">{{reltime .CreatedAt}}</td>
+        {{if $.IsAdmin}}<td class="row-actions">
+          <button class="btn btn-sm" hx-get="/ui/profiles/{{.ID}}/edit" hx-target="#profile-{{.ID}}" hx-swap="outerHTML">Edit</button>
+          <button class="btn btn-sm danger" hx-delete="/ui/profiles/{{.ID}}" hx-target="main" hx-swap="innerHTML" hx-confirm="Delete profile {{.Name}}? Rules using it are removed; hosts assigned to it are unassigned.">Delete</button>
+        </td>{{end}}
       </tr>
       {{else}}
-      <tr><td colspan="6" class="muted">No profiles yet — create one above.</td></tr>
+      <tr><td colspan="{{if .IsAdmin}}7{{else}}6{{end}}" class="muted">No profiles yet — create one above.</td></tr>
       {{end}}
     </tbody>
   </table>

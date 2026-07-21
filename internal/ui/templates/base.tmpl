@@ -129,9 +129,16 @@ button:active { background: var(--primary-hover); }
 button[disabled] { opacity: .5; cursor: not-allowed; }
 button.htmx-request { opacity: .7; }
 .btn-sm { margin-top: 0; padding: .2rem .55rem; font-size: .8rem; font-weight: 600; }
+.btn-ghost { margin-top: 0; background: transparent; color: var(--text); border: 1px solid var(--border); }
+.btn-ghost:hover { background: var(--surface); }
+.btn.danger, button.danger { background: var(--danger, #b3261e); }
+.btn.danger:hover, button.danger:hover { background: var(--danger-hover, #8e1d18); }
+.row-actions { display: flex; gap: .35rem; flex-wrap: wrap; }
 .action-trigger { display: flex; align-items: center; gap: .6rem; margin-bottom: var(--space-2); flex-wrap: wrap; }
 .action-trigger button { margin-top: 0; }
 .action-trigger .muted { font-size: .8rem; }
+.profile-edit { display: grid; gap: .5rem; }
+.profile-edit .form-row { gap: .5rem; }
 :focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 
 /* --- tables --- */

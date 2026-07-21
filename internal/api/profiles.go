@@ -69,6 +69,44 @@ func CreateProfile(ctx context.Context, cfg Config, p store.ProfileParams) (stor
 	return prof, nil
 }
 
+// UpdateProfile validates and replaces every mutable field of a profile — the
+// shared code path for PUT /api/v1/profiles/{id} and the UI's edit form.
+func UpdateProfile(ctx context.Context, cfg Config, id uuid.UUID, p store.ProfileParams) (store.Profile, error) {
+	if cfg.Store == nil {
+		return store.Profile{}, ErrStoreNotWired
+	}
+	p.ImageSHA256 = strings.ToLower(strings.TrimSpace(p.ImageSHA256))
+	if err := validateProfile(p); err != nil {
+		return store.Profile{}, err
+	}
+	prof, err := cfg.Store.UpdateProfile(ctx, id, p)
+	if err != nil {
+		return store.Profile{}, err
+	}
+	if detail, mErr := json.Marshal(map[string]any{"profile_id": prof.ID, "name": prof.Name}); mErr == nil {
+		auth.SetAuditDetail(ctx, detail)
+	}
+	return prof, nil
+}
+
+// DeleteProfile removes a profile — the shared code path for
+// DELETE /api/v1/profiles/{id} and the UI's delete button. The schema cascades
+// the delete: rules referencing the profile are removed (host_rules.profile_id
+// ON DELETE CASCADE) and hosts assigned to it are unassigned
+// (hosts.desired/provisioned_profile_id ON DELETE SET NULL).
+func DeleteProfile(ctx context.Context, cfg Config, id uuid.UUID) error {
+	if cfg.Store == nil {
+		return ErrStoreNotWired
+	}
+	if err := cfg.Store.DeleteProfile(ctx, id); err != nil {
+		return err
+	}
+	if detail, mErr := json.Marshal(map[string]any{"profile_id": id}); mErr == nil {
+		auth.SetAuditDetail(ctx, detail)
+	}
+	return nil
+}
+
 func listProfilesHandler(cfg Config) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if cfg.Store == nil {
@@ -129,19 +167,14 @@ func updateProfileHandler(cfg Config) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "decoding request body: "+err.Error())
 			return
 		}
-		p := store.ProfileParams(req)
-		p.ImageSHA256 = strings.ToLower(strings.TrimSpace(p.ImageSHA256))
-		if err := validateProfile(p); err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		prof, err := cfg.Store.UpdateProfile(r.Context(), id, p)
+		prof, err := UpdateProfile(r.Context(), cfg, id, store.ProfileParams(req))
 		if err != nil {
+			if errors.Is(err, ErrInvalidProfile) {
+				writeError(w, http.StatusBadRequest, err.Error())
+				return
+			}
 			writeStoreError(w, err, "profile")
 			return
-		}
-		if detail, mErr := json.Marshal(map[string]any{"profile_id": prof.ID, "name": prof.Name}); mErr == nil {
-			auth.SetAuditDetail(r.Context(), detail)
 		}
 		writeJSON(w, http.StatusOK, prof)
 	}
@@ -153,12 +186,9 @@ func deleteProfileHandler(cfg Config) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		if err := cfg.Store.DeleteProfile(r.Context(), id); err != nil {
+		if err := DeleteProfile(r.Context(), cfg, id); err != nil {
 			writeStoreError(w, err, "profile")
 			return
-		}
-		if detail, mErr := json.Marshal(map[string]any{"profile_id": id}); mErr == nil {
-			auth.SetAuditDetail(r.Context(), detail)
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}

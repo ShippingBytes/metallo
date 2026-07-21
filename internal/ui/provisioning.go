@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
 	"github.com/gianarb/prospect/internal/actions"
@@ -22,7 +23,16 @@ import (
 type profilesPageData struct {
 	Profiles  []store.Profile
 	Error     string
+	IsAdmin   bool
 	ActiveNav string
+}
+
+// profileEditRowData is the model for the per-row edit form (templates/
+// profile_edit_row.tmpl), rendered when an Edit button swaps a profile row
+// into its edit form.
+type profileEditRowData struct {
+	Profile store.Profile
+	Error   string
 }
 
 // profilesPage renders GET /profiles.
@@ -36,12 +46,87 @@ func (h *handlers) renderProfilesPage(w http.ResponseWriter, r *http.Request, fo
 		h.fail(w, "listing profiles", err)
 		return
 	}
-	data := profilesPageData{Profiles: profiles, Error: formErr, ActiveNav: "profiles"}
+	data := profilesPageData{Profiles: profiles, Error: formErr, IsAdmin: isAdmin(r), ActiveNav: "profiles"}
 	name := "profiles_page"
 	if isHTMX(r) {
 		name = "profiles_content"
 	}
 	h.render(w, name, data)
+}
+
+// editProfileForm renders GET /ui/profiles/{id}/edit — a profile row swapped
+// into its pre-filled edit form. The form POSTs to /ui/profiles/{id} and
+// refreshes the profiles list; Cancel re-fetches the list.
+func (h *handlers) editProfileForm(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		http.Error(w, "invalid profile id", http.StatusBadRequest)
+		return
+	}
+	prof, err := h.cfg.Store.GetProfile(r.Context(), id)
+	if err != nil {
+		if err == store.ErrNotFound {
+			http.Error(w, "profile not found", http.StatusNotFound)
+			return
+		}
+		h.fail(w, "getting profile", err)
+		return
+	}
+	h.render(w, "profile_edit_row", profileEditRowData{Profile: prof})
+}
+
+// updateProfile handles POST /ui/profiles/{id} — the edit form submission.
+// On success it re-renders the profiles list; a validation failure re-renders
+// the edit form in place with the error.
+func (h *handlers) updateProfile(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		http.Error(w, "invalid profile id", http.StatusBadRequest)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "invalid form", http.StatusBadRequest)
+		return
+	}
+	p := store.ProfileParams{
+		Name:         strings.TrimSpace(r.PostFormValue("name")),
+		ImageURL:     strings.TrimSpace(r.PostFormValue("image_url")),
+		ImageSHA256:  strings.TrimSpace(r.PostFormValue("image_sha256")),
+		SeedUserData: r.PostFormValue("seed_user_data"),
+		Description:  strings.TrimSpace(r.PostFormValue("description")),
+	}
+	prof, err := api.UpdateProfile(r.Context(), h.cfg, id, p)
+	if err != nil {
+		// Re-render the edit form with the error so the operator keeps their
+		// in-progress edits; a 422 signals a validation issue to htmx.
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		prof, _ := h.cfg.Store.GetProfile(r.Context(), id)
+		h.render(w, "profile_edit_row", profileEditRowData{Profile: prof, Error: err.Error()})
+		return
+	}
+	h.logger.Info("ui updated profile", slog.String("profile_id", prof.ID.String()), slog.String("name", prof.Name))
+	h.renderProfilesPage(w, r, "")
+}
+
+// deleteProfile handles DELETE /ui/profiles/{id} — the per-row delete button.
+// The schema cascades (rules removed, hosts unassigned); on success it
+// re-renders the profiles list.
+func (h *handlers) deleteProfile(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		http.Error(w, "invalid profile id", http.StatusBadRequest)
+		return
+	}
+	if err := api.DeleteProfile(r.Context(), h.cfg, id); err != nil {
+		if err == store.ErrNotFound {
+			http.Error(w, "profile not found", http.StatusNotFound)
+			return
+		}
+		h.fail(w, "deleting profile", err)
+		return
+	}
+	h.logger.Info("ui deleted profile", slog.String("profile_id", id.String()))
+	h.renderProfilesPage(w, r, "")
 }
 
 // createProfile handles the profiles form POST (htmx). On success it

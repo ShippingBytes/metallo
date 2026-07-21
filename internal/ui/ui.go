@@ -74,6 +74,9 @@ func Handler(cfg api.Config) http.Handler {
 	// fleet dry-run panel; actions render on the host detail page.
 	r.Get("/profiles", h.profilesPage)
 	r.Post("/ui/profiles", h.createProfile)
+	r.Get("/ui/profiles/{id}/edit", h.editProfileForm)
+	r.Post("/ui/profiles/{id}", h.updateProfile)
+	r.Delete("/ui/profiles/{id}", h.deleteProfile)
 	r.Get("/rules", h.rulesPage)
 	r.Post("/ui/rules", h.createRule)
 	r.Post("/ui/rules/dry-run", h.rulesDryRun)

@@ -714,3 +714,128 @@ func TestCreateHostActionRowView(t *testing.T) {
 		t.Errorf("expected the row to flip to 'inspect running', body=%s", body)
 	}
 }
+
+// seedProfile inserts a valid profile into the fake store and returns its id.
+func seedProfile(t *testing.T, fs *fakeStore) uuid.UUID {
+	t.Helper()
+	id := uuid.New()
+	fs.profiles[id] = store.Profile{
+		ID: id, Name: "gpu-worker", ImageURL: "http://assets/img.raw.zst",
+		ImageSHA256: strings.Repeat("ab", 32), Description: "lab",
+	}
+	return id
+}
+
+func TestProfilesPageEditDeleteButtonsForAdmin(t *testing.T) {
+	fs := newFakeStore()
+	pid := seedProfile(t, fs)
+	h := Handler(api.Config{Store: fs})
+
+	req := withAdmin(httptest.NewRequest(http.MethodGet, "/profiles", nil))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	body := rec.Body.String()
+	if !strings.Contains(body, ">Edit<") || !strings.Contains(body, `hx-delete="/ui/profiles/`+pid.String()+`"`) {
+		t.Errorf("admin should see Edit + Delete buttons, body=%s", body)
+	}
+}
+
+func TestProfilesPageNoButtonsForViewer(t *testing.T) {
+	fs := newFakeStore()
+	seedProfile(t, fs)
+	h := Handler(api.Config{Store: fs})
+
+	req := withViewer(httptest.NewRequest(http.MethodGet, "/profiles", nil))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if strings.Contains(rec.Body.String(), ">Edit<") || strings.Contains(rec.Body.String(), ">Delete<") {
+		t.Errorf("viewer should not see Edit/Delete buttons, body=%s", rec.Body.String())
+	}
+}
+
+func TestEditProfileFormPreFilled(t *testing.T) {
+	fs := newFakeStore()
+	pid := seedProfile(t, fs)
+	h := Handler(api.Config{Store: fs})
+
+	req := withAdmin(httptest.NewRequest(http.MethodGet, "/ui/profiles/"+pid.String()+"/edit", nil))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	body := rec.Body.String()
+	if !strings.HasPrefix(strings.TrimSpace(body), "<tr") {
+		t.Errorf("expected a <tr> edit-form fragment, body=%s", body)
+	}
+	if !strings.Contains(body, `value="gpu-worker"`) || !strings.Contains(body, `hx-post="/ui/profiles/`+pid.String()+`"`) {
+		t.Errorf("expected a pre-filled edit form posting to /ui/profiles/{id}, body=%s", body)
+	}
+}
+
+func TestUpdateProfileSavesAndReRenders(t *testing.T) {
+	fs := newFakeStore()
+	pid := seedProfile(t, fs)
+	h := Handler(api.Config{Store: fs})
+
+	form := url.Values{
+		"name": {"gpu-worker-v2"}, "image_url": {"http://assets/img.raw.zst"},
+		"image_sha256": {strings.Repeat("ab", 32)}, "description": {"lab"},
+	}
+	req := withAdmin(httptest.NewRequest(http.MethodPost, "/ui/profiles/"+pid.String(), strings.NewReader(form.Encode())))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	if got := fs.profiles[pid].Name; got != "gpu-worker-v2" {
+		t.Errorf("profile name = %q, want gpu-worker-v2", got)
+	}
+	if !strings.Contains(rec.Body.String(), "gpu-worker-v2") {
+		t.Errorf("re-rendered list should show the new name, body=%s", rec.Body.String())
+	}
+}
+
+func TestUpdateProfileValidationReRendersForm(t *testing.T) {
+	fs := newFakeStore()
+	pid := seedProfile(t, fs)
+	h := Handler(api.Config{Store: fs})
+
+	form := url.Values{"name": {""}, "image_url": {"http://assets/img.raw.zst"}, "image_sha256": {strings.Repeat("ab", 32)}}
+	req := withAdmin(httptest.NewRequest(http.MethodPost, "/ui/profiles/"+pid.String(), strings.NewReader(form.Encode())))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422, body=%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "name is required") {
+		t.Errorf("expected validation error in the re-rendered edit form, body=%s", rec.Body.String())
+	}
+	if got := fs.profiles[pid].Name; got != "gpu-worker" {
+		t.Errorf("store must be unchanged on validation failure, name=%q", got)
+	}
+}
+
+func TestDeleteProfileRemovesAndReRenders(t *testing.T) {
+	fs := newFakeStore()
+	pid := seedProfile(t, fs)
+	h := Handler(api.Config{Store: fs})
+
+	req := withAdmin(httptest.NewRequest(http.MethodDelete, "/ui/profiles/"+pid.String(), nil))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	if _, ok := fs.profiles[pid]; ok {
+		t.Errorf("profile should be deleted from the store")
+	}
+	if !strings.Contains(rec.Body.String(), "0 profile(s)") {
+		t.Errorf("re-rendered list should show 0 profiles after delete, body=%s", rec.Body.String())
+	}
+}

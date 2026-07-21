@@ -1,0 +1,26 @@
+{{define "profile_edit_row"}}<tr id="profile-{{.Profile.ID}}">
+  <td colspan="7">
+    <form class="profile-edit" hx-post="/ui/profiles/{{.Profile.ID}}" hx-target="main" hx-swap="innerHTML">
+      <label>Name
+        <input name="name" autocomplete="off" value="{{.Profile.Name}}">
+      </label>
+      <label>Image URL (zstd-compressed raw disk image)
+        <input name="image_url" autocomplete="off" value="{{.Profile.ImageURL}}">
+      </label>
+      <label>Image SHA-256 (of the uncompressed image)
+        <input name="image_sha256" autocomplete="off" class="mono" value="{{.Profile.ImageSHA256}}">
+      </label>
+      <label>Seed user-data (cloud-init, Go template over .Host)
+        <textarea name="seed_user_data" rows="5" class="mono">{{.Profile.SeedUserData}}</textarea>
+      </label>
+      <label>Description
+        <input name="description" autocomplete="off" value="{{.Profile.Description}}">
+      </label>
+      <div class="form-row">
+        <button type="submit" hx-disabled-elt="this">Save</button>
+        <button type="button" class="btn-ghost" hx-get="/profiles" hx-target="main" hx-swap="innerHTML">Cancel</button>
+      </div>
+      {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+    </form>
+  </td>
+</tr>{{end}}
