@@ -150,6 +150,21 @@ func (s *Store) DeleteProfile(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
+// DeleteHost removes a host. Its actions and inspection snapshots cascade
+// (ON DELETE CASCADE). The service layer (api.DeleteHost) guards against
+// deleting a host with an in-flight action. Returns ErrNotFound when no row
+// matched.
+func (s *Store) DeleteHost(ctx context.Context, id uuid.UUID) error {
+	n, err := s.q.DeleteHost(ctx, toPgUUID(id))
+	if err != nil {
+		return fmt.Errorf("deleting host: %w", err)
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 func profileFromRow(r storedb.HostProfile) Profile {
 	return Profile{
 		ID:           fromPgUUID(r.ID),

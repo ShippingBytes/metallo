@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html/template"
 	"io/fs"
@@ -69,6 +70,7 @@ func Handler(cfg api.Config) http.Handler {
 	r.Get("/partials/scans/{id}", h.scanStatus)
 	r.Post("/ui/scans", h.startScan)
 	r.Post("/ui/hosts/{id}/actions", h.createHostAction)
+	r.Delete("/ui/hosts/{id}", h.deleteHost)
 
 	// Phase 3: profiles + placement rules pages (list/create) and the
 	// fleet dry-run panel; actions render on the host detail page.
@@ -365,6 +367,35 @@ func (h *handlers) createHostAction(w http.ResponseWriter, r *http.Request) {
 		IsAdmin: isAdmin(r),
 		Polling: true,
 	})
+}
+
+// deleteHost handles DELETE /ui/hosts/{id} — the host detail "Danger zone"
+// button. On success it sets HX-Redirect so htmx navigates back to the hosts
+// list (the detail page is gone). A host with an in-flight action is refused
+// with a 409 + an inline error swapped into the result span; a missing host
+// 404s.
+func (h *handlers) deleteHost(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		http.Error(w, "invalid host id", http.StatusBadRequest)
+		return
+	}
+	if err := api.DeleteHost(r.Context(), h.cfg, id); err != nil {
+		if errors.Is(err, api.ErrHostBusy) {
+			w.WriteHeader(http.StatusConflict)
+			_, _ = fmt.Fprintf(w, `<span class="error">%s — wait for it to finish first.</span>`, err.Error())
+			return
+		}
+		if errors.Is(err, store.ErrNotFound) {
+			http.Error(w, "host not found", http.StatusNotFound)
+			return
+		}
+		h.fail(w, "deleting host", err)
+		return
+	}
+	h.logger.Info("ui deleted host", slog.String("host_id", id.String()))
+	w.Header().Set("HX-Redirect", "/")
+	w.WriteHeader(http.StatusOK)
 }
 
 // renderHostRow re-renders one hosts-table row with Polling set from the

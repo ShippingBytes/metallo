@@ -182,6 +182,16 @@ func (f *fakeStore) GetHost(ctx context.Context, id uuid.UUID) (store.Host, erro
 	return h, nil
 }
 
+func (f *fakeStore) DeleteHost(ctx context.Context, id uuid.UUID) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, ok := f.hosts[id]; !ok {
+		return store.ErrNotFound
+	}
+	delete(f.hosts, id)
+	return nil
+}
+
 func (f *fakeStore) CreateScan(ctx context.Context, targets []string) (store.Scan, error) {
 	if f.createScanFn != nil {
 		return f.createScanFn(targets)
@@ -329,6 +339,55 @@ func TestGetHostFound(t *testing.T) {
 	}
 	if got.ID != id || got.Endpoint != "https://bmc1" {
 		t.Fatalf("unexpected host: %+v", got)
+	}
+}
+
+func TestDeleteHostRemovesRow(t *testing.T) {
+	fs := newFakeStore()
+	id := uuid.New()
+	fs.hosts[id] = store.Host{ID: id, Endpoint: "https://bmc1", SystemID: "1", State: "discovered"}
+	r := Router(Config{Store: fs})
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/v1/hosts/"+id.String(), nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204, body=%s", rec.Code, rec.Body.String())
+	}
+	if _, ok := fs.hosts[id]; ok {
+		t.Errorf("host should be deleted from the store")
+	}
+}
+
+func TestDeleteHostRefusesInFlightAction(t *testing.T) {
+	fs := newFakeStore()
+	id := uuid.New()
+	fs.hosts[id] = store.Host{ID: id, Endpoint: "https://bmc1", SystemID: "1", State: "discovered"}
+	fs.actions[uuid.New()] = store.Action{HostID: id, Type: store.ActionTypeInspect, Status: store.ActionRunning}
+	r := Router(Config{Store: fs})
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/v1/hosts/"+id.String(), nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want 409, body=%s", rec.Code, rec.Body.String())
+	}
+	if _, ok := fs.hosts[id]; !ok {
+		t.Errorf("host must NOT be deleted while an action is in flight")
+	}
+}
+
+func TestDeleteHostNotFound(t *testing.T) {
+	r := Router(Config{Store: newFakeStore()})
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/v1/hosts/"+uuid.New().String(), nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404, body=%s", rec.Code, rec.Body.String())
 	}
 }
 

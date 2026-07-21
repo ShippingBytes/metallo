@@ -114,6 +114,7 @@ func Router(cfg Config) http.Handler {
 		r.Route("/api/v1", func(r chi.Router) {
 			r.Get("/hosts", listHostsHandler(cfg))
 			r.Get("/hosts/{id}", getHostHandler(cfg))
+			r.Delete("/hosts/{id}", deleteHostHandler(cfg))
 			r.Patch("/hosts/{id}", patchHostHandler(cfg))
 			r.Patch("/hosts/{id}/labels", patchHostLabelsHandler(cfg))
 			r.Get("/hosts/{id}/snapshots", listHostSnapshotsHandler(cfg))

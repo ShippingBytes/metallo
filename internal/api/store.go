@@ -15,6 +15,7 @@ import (
 type Store interface {
 	ListHosts(ctx context.Context) ([]store.Host, error)
 	GetHost(ctx context.Context, id uuid.UUID) (store.Host, error)
+	DeleteHost(ctx context.Context, id uuid.UUID) error
 	CreateScan(ctx context.Context, targets []string) (store.Scan, error)
 	FinishScan(ctx context.Context, p store.FinishScanParams) (store.Scan, error)
 	GetScan(ctx context.Context, id uuid.UUID) (store.Scan, error)

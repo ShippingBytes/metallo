@@ -369,6 +369,21 @@ func (q *Queries) CreateScan(ctx context.Context, targets []string) (Scan, error
 	return i, err
 }
 
+const deleteHost = `-- name: DeleteHost :execrows
+DELETE FROM hosts WHERE id = $1
+`
+
+// Deleting a host cascades to its actions and inspection snapshots
+// (both host_id REFERENCES hosts(id) ON DELETE CASCADE). The service layer
+// (api.DeleteHost) guards against deleting a host with an in-flight action.
+func (q *Queries) DeleteHost(ctx context.Context, id pgtype.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteHost, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteProfile = `-- name: DeleteProfile :execrows
 DELETE FROM host_profiles WHERE id = $1
 `

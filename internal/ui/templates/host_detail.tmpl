@@ -68,4 +68,11 @@
     </tbody>
   </table>
 </section>
+
+{{if .IsAdmin}}<section class="danger-zone">
+  <h2>Danger zone</h2>
+  <p class="muted">Delete removes the host row plus its action history and inspection snapshots. The actual machine is not touched; a future scan re-discovers it.</p>
+  <button class="btn danger" hx-delete="/ui/hosts/{{.Host.ID}}" hx-target="#delete-host-result" hx-swap="innerHTML" hx-confirm="Permanently delete host {{shortID .Host.ID.String}}?">Delete host</button>
+  <span id="delete-host-result"></span>
+</section>{{end}}
 {{end}}

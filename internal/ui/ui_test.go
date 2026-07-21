@@ -71,6 +71,13 @@ func (f *fakeStore) GetHost(ctx context.Context, id uuid.UUID) (store.Host, erro
 	}
 	return h, nil
 }
+func (f *fakeStore) DeleteHost(ctx context.Context, id uuid.UUID) error {
+	if _, ok := f.hosts[id]; !ok {
+		return store.ErrNotFound
+	}
+	delete(f.hosts, id)
+	return nil
+}
 
 func (f *fakeStore) CreateScan(ctx context.Context, targets []string) (store.Scan, error) {
 	s := store.Scan{ID: uuid.New(), Targets: targets, Status: "running", StartedAt: time.Now()}
@@ -837,5 +844,93 @@ func TestDeleteProfileRemovesAndReRenders(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), "0 profile(s)") {
 		t.Errorf("re-rendered list should show 0 profiles after delete, body=%s", rec.Body.String())
+	}
+}
+
+// --- delete host (UI) ---
+
+func TestHostDetailDeleteButtonForAdmin(t *testing.T) {
+	fs := newFakeStore()
+	id := uuid.New()
+	fs.hosts[id] = store.Host{ID: id, Endpoint: "https://bmc1", SystemID: "sys1", State: "discovered"}
+	h := Handler(api.Config{Store: fs})
+
+	req := withAdmin(httptest.NewRequest(http.MethodGet, "/hosts/"+id.String(), nil))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	body := rec.Body.String()
+	if !strings.Contains(body, "Danger zone") || !strings.Contains(body, `hx-delete="/ui/hosts/`+id.String()+`"`) {
+		t.Errorf("admin should see a Danger zone delete button, body=%s", body)
+	}
+}
+
+func TestHostDetailNoDangerZoneForViewer(t *testing.T) {
+	fs := newFakeStore()
+	id := uuid.New()
+	fs.hosts[id] = store.Host{ID: id, Endpoint: "https://bmc1", SystemID: "sys1", State: "discovered"}
+	h := Handler(api.Config{Store: fs})
+
+	req := withViewer(httptest.NewRequest(http.MethodGet, "/hosts/"+id.String(), nil))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if strings.Contains(rec.Body.String(), "Danger zone") {
+		t.Errorf("viewer should not see the danger zone, body=%s", rec.Body.String())
+	}
+}
+
+func TestDeleteHostUIRedirects(t *testing.T) {
+	fs := newFakeStore()
+	id := uuid.New()
+	fs.hosts[id] = store.Host{ID: id, Endpoint: "https://bmc1", SystemID: "sys1", State: "discovered"}
+	h := Handler(api.Config{Store: fs})
+
+	req := withAdmin(httptest.NewRequest(http.MethodDelete, "/ui/hosts/"+id.String(), nil))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	if got := rec.Header().Get("HX-Redirect"); got != "/" {
+		t.Errorf("HX-Redirect = %q, want /", got)
+	}
+	if _, ok := fs.hosts[id]; ok {
+		t.Errorf("host should be deleted from the store")
+	}
+}
+
+func TestDeleteHostUIBusyRefuses(t *testing.T) {
+	fs := newFakeStore()
+	id := uuid.New()
+	fs.hosts[id] = store.Host{ID: id, Endpoint: "https://bmc1", SystemID: "sys1", State: "discovered"}
+	fs.actions[uuid.New()] = store.Action{HostID: id, Type: store.ActionTypeInspect, Status: store.ActionRunning}
+	h := Handler(api.Config{Store: fs})
+
+	req := withAdmin(httptest.NewRequest(http.MethodDelete, "/ui/hosts/"+id.String(), nil))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want 409, body=%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "action queued or running") {
+		t.Errorf("expected inline busy error, body=%s", rec.Body.String())
+	}
+	if _, ok := fs.hosts[id]; !ok {
+		t.Errorf("host must NOT be deleted while an action is in flight")
+	}
+}
+
+func TestDeleteHostUINotFound(t *testing.T) {
+	h := Handler(api.Config{Store: newFakeStore()})
+
+	req := withAdmin(httptest.NewRequest(http.MethodDelete, "/ui/hosts/"+uuid.New().String(), nil))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404, body=%s", rec.Code, rec.Body.String())
 	}
 }

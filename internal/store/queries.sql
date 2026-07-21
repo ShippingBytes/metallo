@@ -31,6 +31,12 @@ SELECT * FROM hosts ORDER BY first_seen DESC;
 -- name: GetHost :one
 SELECT * FROM hosts WHERE id = @id;
 
+-- name: DeleteHost :execrows
+-- Deleting a host cascades to its actions and inspection snapshots
+-- (both host_id REFERENCES hosts(id) ON DELETE CASCADE). The service layer
+-- (api.DeleteHost) guards against deleting a host with an in-flight action.
+DELETE FROM hosts WHERE id = @id;
+
 -- name: CreateScan :one
 INSERT INTO scans (targets) VALUES (@targets)
 RETURNING *;

@@ -45,6 +45,14 @@ func (f *fakeStore) GetHost(ctx context.Context, id uuid.UUID) (store.Host, erro
 	return h, nil
 }
 
+func (f *fakeStore) DeleteHost(ctx context.Context, id uuid.UUID) error {
+	if _, ok := f.hosts[id]; !ok {
+		return store.ErrNotFound
+	}
+	delete(f.hosts, id)
+	return nil
+}
+
 func (f *fakeStore) SetHostState(ctx context.Context, id uuid.UUID, state string) (store.Host, error) {
 	h := f.hosts[id]
 	h.State = state
