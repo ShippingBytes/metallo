@@ -77,6 +77,16 @@ func (s Scan) scanTerminal() bool {
 	return s.Status != "running"
 }
 
+// actionTerminal reports whether a.Status is terminal for `hosts inspect
+// --wait`. The engine transitions an action queued -> running -> succeeded
+// | failed (internal/store/provisioning.go); any non-terminal future status
+// is still treated as "keep waiting" by only stopping on the two known
+// terminals, so an unknown value doesn't make the poll loop exit early with
+// a misleading success.
+func (a Action) actionTerminal() bool {
+	return a.Status == "succeeded" || a.Status == "failed"
+}
+
 // Credential is a BMC credential candidate submitted with `scans start`.
 // It is marshaled into the request body only — never logged or echoed
 // back by any command in this package.

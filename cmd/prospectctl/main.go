@@ -61,6 +61,7 @@ func printTopUsage(w io.Writer) {
 Commands:
   hosts list                  list hosts
   hosts get <id>               show one host (add --snapshots for its snapshot history)
+  hosts inspect <id>           enqueue a deep-inspect action (engine builds+serves the ISO); --wait polls to completion
   scans list                   list discovery scans
   scans get <id>                show one scan
   scans start --targets ...    start a discovery scan

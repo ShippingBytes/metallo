@@ -259,6 +259,42 @@ func (c *Client) GetAction(ctx context.Context, id string) (Action, error) {
 	return out, err
 }
 
+// CreateHostAction calls POST /api/v1/hosts/{id}/actions — the explicit
+// operator trigger that enqueues an inspect/provision/reprovision action for
+// the server-side engine to claim (the engine builds and serves the boot ISO
+// itself, so the operator never runs build-iso.sh or a side-channel HTTP
+// server). actionType is "inspect", "provision", or "reprovision".
+func (c *Client) CreateHostAction(ctx context.Context, hostID, actionType string) (Action, error) {
+	var out Action
+	err := c.do(ctx, http.MethodPost, "/api/v1/hosts/"+hostID+"/actions",
+		map[string]string{"type": actionType}, &out)
+	return out, err
+}
+
+// WaitForAction polls GetAction every interval until the action reaches a
+// terminal status (succeeded or failed), ctx is done, or the deadline
+// elapses. onPoll, if non-nil, is called after every poll with the latest
+// action. Mirrors WaitForScan.
+func (c *Client) WaitForAction(ctx context.Context, id string, interval time.Duration, onPoll func(Action)) (Action, error) {
+	for {
+		a, err := c.GetAction(ctx, id)
+		if err != nil {
+			return Action{}, err
+		}
+		if onPoll != nil {
+			onPoll(a)
+		}
+		if a.actionTerminal() {
+			return a, nil
+		}
+		select {
+		case <-ctx.Done():
+			return a, ctx.Err()
+		case <-time.After(interval):
+		}
+	}
+}
+
 // shortID returns the first 8 hex characters of a UUID for compact table
 // display, matching the convention used by container/VM tooling.
 func shortID(id uuid.UUID) string {

@@ -54,6 +54,24 @@ verify: build test licenses
 e2e:
 	nix develop --command hack/e2e/e2e.sh
 
+# dev is the day-to-day loop: build prospectd + prospectctl, start the
+# throwaway dev deps (Postgres + dex), and run prospectd in the foreground
+# with the UI/auth/inspection-engine flags set correctly. No virtual lab —
+# use `make demo` when you want BMCs. Ctrl-C stops prospectd, dex, and
+# Postgres. Re-execs into `nix develop` if run from a plain shell.
+.PHONY: dev
+dev:
+	hack/dev/run.sh
+
+# demo is the out-of-the-box experience: dev deps + the N-node virtual lab
+# (QEMU BMCs) + prospectd with the engine flags that make discovery AND
+# inspection work in one command. Ctrl-C tears it all down. Optional node
+# count: `make demo N=1`. Re-execs into `nix develop` if run from a plain
+# shell.
+.PHONY: demo
+demo:
+	hack/demo.sh $(N)
+
 .PHONY: clean
 clean:
 	rm -rf $(BIN_DIR)

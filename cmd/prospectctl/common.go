@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -91,4 +92,44 @@ func printJSON(w io.Writer, v any) error {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	return enc.Encode(v)
+}
+
+// isBoolFlag reports whether f is a boolean flag (so it takes no value token).
+// flag.boolValue implements the unexported boolFlag interface.
+func isBoolFlag(f *flag.Flag) bool {
+	bf, ok := f.Value.(interface{ IsBoolFlag() bool })
+	return ok && bf.IsBoolFlag()
+}
+
+// splitFlagsAndArgs separates flag tokens (with their values) from positional
+// arguments so a positional may appear before flags — e.g.
+// `prospectctl hosts inspect <id> --wait` — without tripping Go's flag
+// package, which otherwise stops parsing at the first non-flag token and
+// leaves trailing flags as extra positionals. It is flag-set-aware: a known
+// non-bool flag consumes the following token as its value; `--flag=value` and
+// bool flags never consume a following token. Unknown flags are passed
+// through to fs.Parse, which reports them as usual.
+func splitFlagsAndArgs(fs *flag.FlagSet, args []string) (flagArgs, positional []string) {
+	for i := 0; i < len(args); i++ {
+		tok := args[i]
+		if tok == "--" {
+			positional = append(positional, args[i+1:]...)
+			break
+		}
+		if len(tok) > 1 && tok[0] == '-' {
+			name := strings.TrimLeft(tok, "-")
+			hasEq := strings.IndexByte(name, '=') >= 0
+			if eq := strings.IndexByte(name, '='); eq >= 0 {
+				name = name[:eq]
+			}
+			flagArgs = append(flagArgs, tok)
+			if f := fs.Lookup(name); f != nil && !isBoolFlag(f) && !hasEq && i+1 < len(args) {
+				flagArgs = append(flagArgs, args[i+1])
+				i++
+			}
+			continue
+		}
+		positional = append(positional, tok)
+	}
+	return flagArgs, positional
 }

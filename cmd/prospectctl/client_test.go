@@ -139,3 +139,75 @@ func TestClientNeverSendsCredentialsAsQueryOrURL(t *testing.T) {
 		t.Fatalf("server did not receive expected credential body")
 	}
 }
+
+func TestCreateHostActionEnqueuesInspect(t *testing.T) {
+	hostID := uuid.New()
+	var gotPath, gotBody, gotMethod string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMethod = r.Method
+		gotPath = r.URL.Path
+		var body map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		gotBody = body["type"]
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(Action{ID: uuid.New(), HostID: hostID, Type: "inspect", Status: "queued"})
+	}))
+	defer ts.Close()
+
+	c := NewClient(ts.URL, "", nil)
+	a, err := c.CreateHostAction(context.Background(), hostID.String(), "inspect")
+	if err != nil {
+		t.Fatalf("CreateHostAction: %v", err)
+	}
+	if want := "/api/v1/hosts/" + hostID.String() + "/actions"; gotPath != want {
+		t.Errorf("path = %q, want %q", gotPath, want)
+	}
+	if gotMethod != http.MethodPost {
+		t.Errorf("method = %q, want POST", gotMethod)
+	}
+	if gotBody != "inspect" {
+		t.Errorf("request body type = %q, want %q", gotBody, "inspect")
+	}
+	if a.Status != "queued" {
+		t.Errorf("returned status = %q, want queued", a.Status)
+	}
+}
+
+func TestWaitForActionStopsAtTerminalStatus(t *testing.T) {
+	actionID := uuid.New()
+	hostID := uuid.New()
+	// First two GETs return "running", the third returns "succeeded" with a
+	// step log — the wait loop must stop and surface the final action.
+	gets := 0
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gets++
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case gets < 3:
+			_ = json.NewEncoder(w).Encode(Action{ID: actionID, HostID: hostID, Type: "inspect", Status: "running"})
+		default:
+			_ = json.NewEncoder(w).Encode(Action{
+				ID: actionID, HostID: hostID, Type: "inspect", Status: "succeeded",
+				Steps: []ActionStep{{At: time.Now(), Step: "await-manifest", Detail: "manifest recorded"}},
+			})
+		}
+	}))
+	defer ts.Close()
+
+	c := NewClient(ts.URL, "", nil)
+	var polls int
+	final, err := c.WaitForAction(context.Background(), actionID.String(), 1*time.Millisecond, func(Action) { polls++ })
+	if err != nil {
+		t.Fatalf("WaitForAction: %v", err)
+	}
+	if final.Status != "succeeded" {
+		t.Errorf("final status = %q, want succeeded", final.Status)
+	}
+	if len(final.Steps) != 1 || final.Steps[0].Step != "await-manifest" {
+		t.Errorf("steps = %+v, want one await-manifest step", final.Steps)
+	}
+	if polls < 3 {
+		t.Errorf("onPoll called %d times, want >= 3", polls)
+	}
+}

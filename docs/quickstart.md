@@ -72,7 +72,9 @@ $ export PROSPECT_SESSION_KEY="$(head -c32 /dev/urandom | base64)"   # seals UI 
 $ export PROSPECT_OIDC_ISSUER="http://127.0.0.1:5556"
 $ export PROSPECT_AUTH_ADMIN_EMAIL="admin@prospect.lab"    # dex's local connector emits no
 $ export PROSPECT_AUTH_VIEWER_EMAIL="viewer@prospect.lab"  # groups claim, so roles map by email
-$ ./bin/prospectd --mode=all --listen 127.0.0.1:8420 --log-level info
+$ ./bin/prospectd --mode=all --listen 127.0.0.1:8420 --log-level info \
+    --bmc-user admin --bmc-pass prospect0 \
+    --external-url http://10.0.2.2:8420 --local-url http://127.0.0.1:8420
 {"time":"...","level":"INFO","msg":"starting prospectd","mode":"all","listen":"127.0.0.1:8420",...}
 {"time":"...","level":"INFO","msg":"observability configured","otlp_endpoint":"(unset: offline)"}
 {"time":"...","level":"INFO","msg":"connected to database","dsn":"postgres://127.0.0.1:5433/prospect?sslmode=disable"}
@@ -94,6 +96,24 @@ env names also work as `--flag` equivalents):
   registered redirect URI — no extra flag needed for this walkthrough. If
   you change `--listen`, either pass `--oidc-redirect-url` explicitly or set
   `PROSPECT_DEX_REDIRECT_URIS` before `hack/dev/dex.sh start`.
+- `--bmc-user`/`--bmc-pass` are the Redfish credentials the action engine
+  uses to drive BMCs — the lab sushy emulator's `admin:prospect0`. (Interim:
+  one credential set per server until the BMCCredential sets from
+  docs/02-architecture.md §2 land.)
+- `--external-url` is the control-plane URL as provisioning **guests** reach
+  it, baked into the ramdisk's kernel cmdline. In the QEMU slirp lab the host
+  is the guest's `10.0.2.2` gateway, so `http://10.0.2.2:8420`. `--local-url`
+  is the URL **BMCs** fetch boot ISOs from — sushy runs on the host, so
+  `http://127.0.0.1:8420`. These two differ only because of the lab's
+  host/guest networking; on real hardware they're usually the same reachable
+  address. Both are required for inspection: without `--external-url` the
+  engine refuses to build the ISO (the guest would have nowhere to POST its
+  manifest), and a discovered host's auto-inspect then fails stuck in
+  `discovered`.
+- prospectd must run inside `nix develop` (as above) for inspection to work:
+  the engine builds the ramdisk ISO by shelling out to
+  `ramdisk/build-iso.sh`, which needs the devShell's `grub-mkrescue`/
+  `xorriso` and the `PROSPECT_KERNEL` env the flake exports.
 
 Leave this running; open a second terminal (still inside `nix develop`, or
 re-run `nix develop` there too) for everything below.
@@ -165,79 +185,49 @@ Or reload the UI at http://127.0.0.1:8420/ — same three hosts, server-rendered
 ## 7. Inspect one host (deep facts)
 
 Discovery gives you vendor/model/serial from Redfish. **Inspection** boots a
-tiny in-band ramdisk agent on the host itself to collect CPU/memory/disk/NIC
-facts Redfish doesn't expose. It needs a single-use token and a ramdisk ISO.
+tiny in-band ramdisk agent on the host to collect CPU/memory/disk/NIC facts
+Redfish doesn't expose. The action engine does the whole dance for you — mints
+a single-use inspection token, builds the ramdisk ISO, serves it from
+prospectd's own `/boot/` handler, and drives the BMC's virtual-media boot — so
+you trigger it with one command and watch the step log. No manual ISO build,
+no `python3 -m http.server`, no token juggling.
 
-**a. Mint an inspection token** (admin-only; the plaintext is shown exactly once):
-
-```console
-$ curl -sS -X POST "${PROSPECT_SERVER}/api/v1/inspection-tokens" \
-    -H "Authorization: Bearer ${PROSPECT_TOKEN}" | jq .
-{
-  "token": "63CD-KfQtNQTZMSf4g3l_pNCe87qw1PcYQJLKrUwmWU",
-  "expires_at": "2026-07-19T15:06:11+02:00"
-}
-$ export INSPECT_TOKEN="63CD-KfQtNQTZMSf4g3l_pNCe87qw1PcYQJLKrUwmWU"   # use your own
-```
-
-**b. Build the ramdisk ISO**, pointing it at prospectd and baking in the
-token. QEMU's user-mode networking exposes the host to guests as
-`10.0.2.2`, which is what the virtual lab's guests need:
-
-```console
-$ ramdisk/build-iso.sh "http://10.0.2.2:8420" /tmp/prospect-inspect.iso "${INSPECT_TOKEN}"
->>> [build-iso] ISO ready: /tmp/prospect-inspect.iso (31M)
-```
-
-(Against real hardware, point `build-iso.sh` at a server URL your BMCs can
-actually reach, and serve the ISO from wherever your BMCs can fetch it —
-the lab's `10.0.2.2` trick is QEMU-specific.)
-
-**c. Serve the ISO** so the BMC can fetch it as virtual media:
-
-```console
-$ (cd /tmp && python3 -m http.server 8899 --bind 127.0.0.1 &)
-```
-
-**d. Give the node enough RAM.** The stock lab node has 256 MiB, too small
-for the ramdisk kernel — bump it to 1 GiB (persists across the redefine,
-takes effect next boot since the domain is currently off):
+**a. Give the node enough RAM.** The stock lab node has 256 MiB, too small
+for the ramdisk kernel — bump one node to 1 GiB (persists across the
+redefine, takes effect next boot since the domain is currently off):
 
 ```console
 $ virsh -c qemu:///session setmaxmem prospect-node-1 1048576 --config
 $ virsh -c qemu:///session setmem prospect-node-1 1048576 --config
 ```
 
-**e. Trigger the inspection.** `--system` is the Redfish System Id (or
-SMBIOS UUID) from the hosts list above — for the lab, that's also the
-libvirt domain UUID (`virsh -c qemu:///session domuuid prospect-node-1`):
+**b. Trigger the inspection** against the host whose System Id is that
+node's UUID — in this lab the Redfish System Id is also the libvirt domain
+UUID, so `virsh -c qemu:///session domuuid prospect-node-1` gives you the
+value to match against the `SYSTEM` column from `prospectctl hosts list`:
 
 ```console
-$ ./bin/prospectd inspect \
-    --endpoint 127.0.0.1:8000 --system 1ab3c2bd-6c3b-49b3-86c8-e7a819bf6e1e \
-    --iso-url http://127.0.0.1:8899/prospect-inspect.iso \
-    --cred admin:prospect0 --wait
-inspect: target system 1ab3c2bd-6c3b-49b3-86c8-e7a819bf6e1e via http://127.0.0.1:8000
-inspect: virtual media inserted (http://127.0.0.1:8899/prospect-inspect.iso)
-inspect: boot override set to cd (once)
-inspect: host is Off, powering on
-inspect: powered on; ramdisk booting
-inspect: host is On (inspecting)
-inspect: host powered off — inspection complete
+$ ./bin/prospectctl hosts inspect 1ab3c2bd-6c3b-49b3-86c8-e7a819bf6e1e --wait
+inspect action 9a3f... started (status=queued), waiting for completion...
+inspect 9a3f...: mint-token — inspection token ... (expires ...)
+inspect 9a3f...: build-iso — .../inspect-....iso
+inspect 9a3f...: publish-iso — http://127.0.0.1:8420/boot/.../boot.iso
+inspect 9a3f...: bmc-boot — virtual media inserted, boot override cd (once), powered on
+inspect 9a3f...: await-manifest — manifest recorded after 18s
+inspect 9a3f...: eject — virtual media ejected
+inspect action 9a3f... finished: succeeded
 ```
 
-`--wait` polls power state and returns once the guest has powered itself
-off — the ramdisk's signal that it POSTed its manifest and is done.
+`--wait` polls the action to a terminal status and streams the engine's step
+log as it appends it; a failed action exits non-zero with the failing step.
+Without `--wait` it just enqueues and returns the action id (use
+`prospectctl actions get <id>` to watch later). Under the hood this is
+`POST /api/v1/hosts/{id}/actions {"type":"inspect"}`, which the reconciler
+can also enqueue automatically for freshly discovered hosts (see step 3's
+`--external-url`/`--bmc-user` flags — without them auto-inspect fails and
+the host stays stuck in `discovered`; recover with this same command).
 
-> **If this 401s:** the inspection token defaults to a 1-hour TTL
-> (`POST /api/v1/inspection-tokens {"ttl_seconds": N}` to extend it) and it's
-> baked into the ISO at *build* time — if a lot of wall-clock time passes
-> between minting the token and the guest actually finishing its boot (a
-> loaded host doing unrelated CPU-heavy work can genuinely stretch a normal
-> ~15s boot to much longer), the token can expire before the manifest POST
-> happens. Mint a fresh token, rebuild the ISO with it, and retry.
-
-**f. Facts appear** — the host's state moves from `discovered` to
+**c. Facts appear** — the host's state moves from `discovered` to
 `inspected`, and CPU/memory/disk/NIC summary facts are attached:
 
 ```console
@@ -255,9 +245,11 @@ GPUs:             0
 Inspected at:     2026-07-19T14:08:10+02:00
 ```
 
-`hack/e2e/inspect-e2e.sh` automates this whole sequence (ISO build, serving,
-node redefinition, triggering, assertion) end to end against a stub
-receiver — useful as a working reference if any step above drifts.
+`hack/e2e/inspect-e2e.sh` is the standalone virtual-media-reliability test:
+it builds and serves its own ISO and drives `prospectd inspect` directly
+against a stub receiver (no server stack), to measure Redfish vmedia boot
+in isolation. It's the reference for the boot mechanism, not the quickstart
+flow — the flow above is the one you'll use day to day.
 
 ## 8. prospectctl day to day
 
