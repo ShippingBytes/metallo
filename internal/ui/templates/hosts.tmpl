@@ -42,7 +42,7 @@
     </label>
   </form>
   <div id="hosts-table" class="table-scroll" hx-get="/partials/hosts" hx-trigger="every 3s" hx-swap="innerHTML" hx-include="#host-filters input, #host-filters select">
-    {{template "hosts_table" .Hosts}}
+    {{template "hosts_table" (makeRows .Hosts .IsAdmin .ActiveActions)}}
   </div>
 </section>
 {{end}}

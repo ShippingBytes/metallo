@@ -145,6 +145,16 @@ func (f *fakeStore) CountActiveActionsByHost(ctx context.Context, hostID uuid.UU
 	return n, nil
 }
 
+func (f *fakeStore) ActiveActionHostIDs(ctx context.Context) (map[uuid.UUID]bool, error) {
+	out := map[uuid.UUID]bool{}
+	for _, a := range f.actions {
+		if a.Status == store.ActionQueued || a.Status == store.ActionRunning {
+			out[a.HostID] = true
+		}
+	}
+	return out, nil
+}
+
 func (f *fakeStore) CountActionsByHostAndType(ctx context.Context, hostID uuid.UUID, actionType string) (int, error) {
 	n := 0
 	for _, a := range f.actions {

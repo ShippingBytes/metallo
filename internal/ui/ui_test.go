@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -12,8 +13,25 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/gianarb/prospect/internal/api"
+	"github.com/gianarb/prospect/internal/auth"
 	"github.com/gianarb/prospect/internal/store"
 )
+
+// withAdmin returns r carrying an admin principal, mirroring what the RBAC
+// chokepoint injects for an authenticated admin (and for --auth=disabled).
+func withAdmin(r *http.Request) *http.Request {
+	return r.WithContext(auth.WithPrincipal(r.Context(), &auth.Principal{
+		Subject: "admin@prospect.lab", Email: "admin@prospect.lab", Role: auth.RoleAdmin,
+	}))
+}
+
+// withViewer returns r carrying a viewer principal (read-only — no action
+// triggers should render for it).
+func withViewer(r *http.Request) *http.Request {
+	return r.WithContext(auth.WithPrincipal(r.Context(), &auth.Principal{
+		Subject: "viewer@prospect.lab", Email: "viewer@prospect.lab", Role: auth.RoleViewer,
+	}))
+}
 
 // fakeStore is a minimal in-memory api.Store for exercising template
 // rendering end to end (catching runtime template errors that `go build`
@@ -278,7 +296,22 @@ func (f *fakeStore) ListActionsByHost(ctx context.Context, hostID uuid.UUID) ([]
 	return out, nil
 }
 func (f *fakeStore) CountActiveActionsByHost(ctx context.Context, hostID uuid.UUID) (int, error) {
-	return 0, nil
+	n := 0
+	for _, a := range f.actions {
+		if a.HostID == hostID && (a.Status == store.ActionQueued || a.Status == store.ActionRunning) {
+			n++
+		}
+	}
+	return n, nil
+}
+func (f *fakeStore) ActiveActionHostIDs(ctx context.Context) (map[uuid.UUID]bool, error) {
+	out := map[uuid.UUID]bool{}
+	for _, a := range f.actions {
+		if a.Status == store.ActionQueued || a.Status == store.ActionRunning {
+			out[a.HostID] = true
+		}
+	}
+	return out, nil
 }
 func (f *fakeStore) AuthenticateAction(ctx context.Context, id uuid.UUID, plaintext string) (store.Action, error) {
 	return store.Action{}, store.ErrActionTokenInvalid
@@ -490,5 +523,170 @@ func TestProvisioningPagesRender(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Fatalf("host detail missing %q, body=%s", want, body)
 		}
+	}
+}
+
+// TestHostDetailReInspectButtonForAdmin asserts the host detail page shows a
+// Re-inspect trigger for an admin on a stuck (discovered) host, and that the
+// actions section self-polls while an action is in flight.
+func TestHostDetailReInspectButtonForAdmin(t *testing.T) {
+	fs := newFakeStore()
+	id := uuid.New()
+	fs.hosts[id] = store.Host{ID: id, Endpoint: "https://bmc1", SystemID: "sys1", State: "discovered"}
+	h := Handler(api.Config{Store: fs})
+
+	req := withAdmin(httptest.NewRequest(http.MethodGet, "/hosts/"+id.String(), nil))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	body := rec.Body.String()
+	if !strings.Contains(body, "Re-inspect") {
+		t.Errorf("admin should see a Re-inspect button on a discovered host, body=%s", body)
+	}
+	if !strings.Contains(body, `hx-post="/ui/hosts/`+id.String()+`/actions"`) {
+		t.Errorf("expected hx-post action trigger, body=%s", body)
+	}
+}
+
+// TestHostDetailNoReInspectButtonForViewer asserts viewers get no trigger.
+func TestHostDetailNoReInspectButtonForViewer(t *testing.T) {
+	fs := newFakeStore()
+	id := uuid.New()
+	fs.hosts[id] = store.Host{ID: id, Endpoint: "https://bmc1", SystemID: "sys1", State: "discovered"}
+	h := Handler(api.Config{Store: fs})
+
+	req := withViewer(httptest.NewRequest(http.MethodGet, "/hosts/"+id.String(), nil))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if strings.Contains(rec.Body.String(), "Re-inspect") {
+		t.Errorf("viewer should not see a Re-inspect button, body=%s", rec.Body.String())
+	}
+}
+
+// TestCreateHostActionEnqueuesInspect asserts the UI trigger enqueues an
+// inspect action and returns the actions partial with the new queued action
+// at the top and self-polling on.
+func TestCreateHostActionEnqueuesInspect(t *testing.T) {
+	fs := newFakeStore()
+	id := uuid.New()
+	fs.hosts[id] = store.Host{ID: id, Endpoint: "https://bmc1", SystemID: "sys1", State: "discovered"}
+	h := Handler(api.Config{Store: fs})
+
+	form := url.Values{"type": {"inspect"}}
+	req := withAdmin(httptest.NewRequest(http.MethodPost, "/ui/hosts/"+id.String()+"/actions", strings.NewReader(form.Encode())))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, "inspect") || !strings.Contains(body, "queued") {
+		t.Errorf("expected a queued inspect action in the partial, body=%s", body)
+	}
+	if !strings.Contains(body, `hx-trigger="every 2s"`) {
+		t.Errorf("expected the actions section to self-poll while an action is in flight, body=%s", body)
+	}
+	// The action was actually created in the store.
+	acts, _ := fs.ListActionsByHost(context.Background(), id)
+	if len(acts) != 1 || acts[0].Type != store.ActionTypeInspect {
+		t.Fatalf("expected one inspect action created, got %+v", acts)
+	}
+	if acts[0].CreatedBy != "admin@prospect.lab" {
+		t.Errorf("CreatedBy = %q, want the admin principal name", acts[0].CreatedBy)
+	}
+}
+
+// TestCreateHostActionConflictWhenActive asserts a second trigger while an
+// action is in flight is rejected with 409 and an inline error.
+func TestCreateHostActionConflictWhenActive(t *testing.T) {
+	fs := newFakeStore()
+	id := uuid.New()
+	fs.hosts[id] = store.Host{ID: id, Endpoint: "https://bmc1", SystemID: "sys1", State: "discovered"}
+	fs.actions[uuid.New()] = store.Action{HostID: id, Type: store.ActionTypeInspect, Status: store.ActionRunning}
+	h := Handler(api.Config{Store: fs})
+
+	form := url.Values{"type": {"inspect"}}
+	req := withAdmin(httptest.NewRequest(http.MethodPost, "/ui/hosts/"+id.String()+"/actions", strings.NewReader(form.Encode())))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want 409, body=%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "already has an action") {
+		t.Errorf("expected inline conflict error, body=%s", rec.Body.String())
+	}
+}
+
+// TestHostsTableRowReInspectButton asserts a stuck row on the hosts table
+// shows a Re-inspect button for an admin.
+func TestHostsTableRowReInspectButton(t *testing.T) {
+	fs := newFakeStore()
+	id := uuid.New()
+	fs.hosts[id] = store.Host{ID: id, Endpoint: "https://bmc1", SystemID: "sys1", State: "discovered"}
+	h := Handler(api.Config{Store: fs})
+
+	req := withAdmin(httptest.NewRequest(http.MethodGet, "/partials/hosts", nil))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	body := rec.Body.String()
+	if !strings.Contains(body, "Re-inspect") {
+		t.Errorf("expected a Re-inspect button on a discovered row, body=%s", body)
+	}
+	if !strings.Contains(body, `id="host-`+id.String()+`"`) {
+		t.Errorf("expected the row to carry an id for the hx-target, body=%s", body)
+	}
+}
+
+// TestHostsTableRowRunningIndicator asserts a host with an in-flight action
+// renders "inspect running" (and no trigger button) on the table.
+func TestHostsTableRowRunningIndicator(t *testing.T) {
+	fs := newFakeStore()
+	id := uuid.New()
+	fs.hosts[id] = store.Host{ID: id, Endpoint: "https://bmc1", SystemID: "sys1", State: "discovered"}
+	fs.actions[uuid.New()] = store.Action{HostID: id, Type: store.ActionTypeInspect, Status: store.ActionRunning}
+	h := Handler(api.Config{Store: fs})
+
+	req := withAdmin(httptest.NewRequest(http.MethodGet, "/partials/hosts", nil))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	body := rec.Body.String()
+	if !strings.Contains(body, "inspect running") {
+		t.Errorf("expected an 'inspect running' indicator on an in-flight row, body=%s", body)
+	}
+	if strings.Contains(body, "Re-inspect") {
+		t.Errorf("in-flight row must not show the trigger button, body=%s", body)
+	}
+}
+
+// TestCreateHostActionRowView asserts the per-row trigger (?view=row) returns
+// a single <tr> showing "inspect running".
+func TestCreateHostActionRowView(t *testing.T) {
+	fs := newFakeStore()
+	id := uuid.New()
+	fs.hosts[id] = store.Host{ID: id, Endpoint: "https://bmc1", SystemID: "sys1", State: "discovered"}
+	h := Handler(api.Config{Store: fs})
+
+	form := url.Values{"type": {"inspect"}}
+	req := withAdmin(httptest.NewRequest(http.MethodPost, "/ui/hosts/"+id.String()+"/actions?view=row", strings.NewReader(form.Encode())))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	if !strings.HasPrefix(strings.TrimSpace(body), "<tr") {
+		t.Errorf("expected a <tr> fragment for view=row, body=%s", body)
+	}
+	if !strings.Contains(body, "inspect running") {
+		t.Errorf("expected the row to flip to 'inspect running', body=%s", body)
 	}
 }

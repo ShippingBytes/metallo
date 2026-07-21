@@ -477,6 +477,23 @@ func (s *Store) CountActiveActionsByHost(ctx context.Context, hostID uuid.UUID) 
 	return int(n), nil
 }
 
+// ActiveActionHostIDs returns the set of host_ids that currently have a queued
+// or running action, in one query. The UI hosts-table poll uses it to mark
+// in-flight rows without N per-host probes.
+func (s *Store) ActiveActionHostIDs(ctx context.Context) (map[uuid.UUID]bool, error) {
+	ids, err := s.q.ActiveActionHostIDs(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("listing active-action host ids: %w", err)
+	}
+	out := make(map[uuid.UUID]bool, len(ids))
+	for _, id := range ids {
+		if id.Valid {
+			out[fromPgUUID(id)] = true
+		}
+	}
+	return out, nil
+}
+
 // CountActionsByHostAndType returns how many actions of one type (any
 // status) a host has ever had — the auto-inspect once-only guard.
 func (s *Store) CountActionsByHostAndType(ctx context.Context, hostID uuid.UUID, actionType string) (int, error) {

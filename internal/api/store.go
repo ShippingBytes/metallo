@@ -66,6 +66,7 @@ type Store interface {
 	ListActions(ctx context.Context, limit int) ([]store.Action, error)
 	ListActionsByHost(ctx context.Context, hostID uuid.UUID) ([]store.Action, error)
 	CountActiveActionsByHost(ctx context.Context, hostID uuid.UUID) (int, error)
+	ActiveActionHostIDs(ctx context.Context) (map[uuid.UUID]bool, error)
 	AuthenticateAction(ctx context.Context, id uuid.UUID, plaintext string) (store.Action, error)
 	AppendActionStep(ctx context.Context, id uuid.UUID, step, detail string) (store.Action, error)
 }

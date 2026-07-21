@@ -11,6 +11,34 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const activeActionHostIDs = `-- name: ActiveActionHostIDs :many
+SELECT host_id FROM actions WHERE status IN ('queued', 'running')
+`
+
+// The host_ids that currently have a queued or running action, in one query.
+// The UI's hosts-table poll uses this to mark in-flight rows (so a re-inspect
+// triggered from the table shows a "running" indicator and suppresses the
+// trigger button without N per-host CountActiveActionsByHost probes).
+func (q *Queries) ActiveActionHostIDs(ctx context.Context) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, activeActionHostIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var host_id pgtype.UUID
+		if err := rows.Scan(&host_id); err != nil {
+			return nil, err
+		}
+		items = append(items, host_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const appendActionStep = `-- name: AppendActionStep :one
 UPDATE actions SET steps = steps || $1::jsonb WHERE id = $2
 RETURNING id, host_id, type, status, steps, error, created_by, token_hash, created_at, started_at, finished_at

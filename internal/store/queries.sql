@@ -274,3 +274,10 @@ WHERE host_id = @host_id AND type = @type;
 -- name: CountActiveActions :one
 -- The idempotency probe the fleet e2e uses: total in-flight work.
 SELECT count(*) FROM actions WHERE status IN ('queued', 'running');
+
+-- name: ActiveActionHostIDs :many
+-- The host_ids that currently have a queued or running action, in one query.
+-- The UI's hosts-table poll uses this to mark in-flight rows (so a re-inspect
+-- triggered from the table shows a "running" indicator and suppresses the
+-- trigger button without N per-host CountActiveActionsByHost probes).
+SELECT host_id FROM actions WHERE status IN ('queued', 'running');

@@ -240,6 +240,18 @@ func (f *fakeStore) CountActiveActionsByHost(ctx context.Context, hostID uuid.UU
 	return n, nil
 }
 
+func (f *fakeStore) ActiveActionHostIDs(ctx context.Context) (map[uuid.UUID]bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := map[uuid.UUID]bool{}
+	for _, a := range f.actions {
+		if a.Status == store.ActionQueued || a.Status == store.ActionRunning {
+			out[a.HostID] = true
+		}
+	}
+	return out, nil
+}
+
 func (f *fakeStore) AuthenticateAction(ctx context.Context, id uuid.UUID, plaintext string) (store.Action, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

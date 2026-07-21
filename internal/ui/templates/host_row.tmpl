@@ -1,0 +1,25 @@
+{{define "host_row"}}<tr id="host-{{.Host.ID}}">
+  <td class="mono"><a href="/hosts/{{.Host.ID}}">{{.Host.Endpoint}}</a></td>
+  <td class="mono">{{shortID .Host.SystemID}}</td>
+  <td>{{deref .Host.Vendor}}</td>
+  <td>{{deref .Host.Model}}</td>
+  <td class="mono">{{deref .Host.Serial}}</td>
+  <td>
+    <span class="pill {{.Host.State}}">{{.Host.State}}</span>
+    {{- if .Host.Pinned}} <span class="pill pinned">pinned</span>{{end -}}
+  </td>
+  <td>{{deref .Host.PowerState}}</td>
+  <td>{{deref .Host.Health}}</td>
+  <td>{{strOrDash .Host.CPUArch}}</td>
+  <td>{{intOrDash .Host.CPUCores}}</td>
+  <td>{{gibOrDash .Host.MemoryBytes}}</td>
+  <td>{{intOrDash .Host.DiskCount}}</td>
+  <td>{{intOrDash .Host.NICCount}}</td>
+  <td class="muted">{{reltime .Host.LastSeen}}</td>
+  <td>
+    {{if .Polling}}<span class="pill running">inspect running</span>
+    {{else if and .IsAdmin (or (eq .Host.State "discovered") (eq .Host.State "failed") (eq .Host.State "ambiguous"))}}
+    <button class="btn btn-sm" hx-post="/ui/hosts/{{.Host.ID}}/actions?view=row" hx-target="#host-{{.Host.ID}}" hx-swap="outerHTML" hx-disabled-elt="this">Re-inspect</button>
+    {{else}}<span class="muted">—</span>{{end}}
+  </td>
+</tr>{{end}}

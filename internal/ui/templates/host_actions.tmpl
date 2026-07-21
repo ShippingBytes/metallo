@@ -1,0 +1,36 @@
+{{define "host_actions"}}<section id="host-actions"{{if .Polling}} hx-get="/partials/hosts/{{.HostID}}/actions" hx-trigger="every 2s" hx-swap="outerHTML"{{end}}>
+  <h2>Actions</h2>
+  {{if and .IsAdmin (not .Polling)}}
+  <form class="action-trigger" hx-post="/ui/hosts/{{.HostID}}/actions" hx-target="#host-actions" hx-swap="outerHTML" hx-disabled-elt="button">
+    <input type="hidden" name="type" value="inspect">
+    <button type="submit" class="btn">Re-inspect</button>
+    <span class="muted">boots the inspection ramdisk to refresh in-band facts</span>
+  </form>
+  {{else if .Polling}}
+  <p class="muted">an action is running — live status below</p>
+  {{end}}
+  {{if .ActionError}}<p class="error">{{.ActionError}}</p>{{end}}
+  {{range .Actions}}
+  <article class="action">
+    <div class="action-head">
+      <span class="pill {{.Status}}">{{.Status}}</span>
+      <strong>{{.Type}}</strong>
+      <span class="muted">{{reltime .CreatedAt}} · {{.CreatedBy}} · finished {{timeOrDash .FinishedAt}}</span>
+    </div>
+    {{if .Error}}<p class="error">{{deref .Error}}</p>{{end}}
+    {{if .Steps}}
+    <details class="steps" {{if .Error}}open{{end}}>
+      <summary>{{len .Steps}} step(s)</summary>
+      <ol class="steplog">
+        {{range .Steps}}
+        <li><span class="at">{{.At.Format "15:04:05"}}</span><span class="step">{{.Step}}</span>{{.Detail}}</li>
+        {{end}}
+      </ol>
+    </details>
+    {{end}}
+  </article>
+  {{else}}
+  <p class="muted">No actions yet.</p>
+  {{end}}
+  <p class="count">{{len .Actions}} action(s)</p>
+</section>{{end}}
