@@ -42,35 +42,28 @@
 
 <section>
   <h2>Actions</h2>
-  <table>
-    <thead><tr><th>Created</th><th>Type</th><th>Status</th><th>By</th><th>Finished</th><th>Steps</th></tr></thead>
-    <tbody>
-      {{range .Actions}}
-      <tr>
-        <td class="muted">{{reltime .CreatedAt}}</td>
-        <td>{{.Type}}</td>
-        <td><span class="pill {{.Status}}">{{.Status}}</span></td>
-        <td>{{.CreatedBy}}</td>
-        <td class="muted">{{timeOrDash .FinishedAt}}</td>
-        <td>
-          {{if .Steps}}
-          <details class="steps">
-            <summary>{{len .Steps}} step(s){{if .Error}} · <span class="form-error">{{deref .Error}}</span>{{end}}</summary>
-            <ul class="steplog">
-              {{range .Steps}}
-              <li><span class="at">{{.At.Format "15:04:05"}}</span><span class="step">{{.Step}}</span>{{.Detail}}</li>
-              {{end}}
-            </ul>
-          </details>
-          {{else if .Error}}<span class="form-error">{{deref .Error}}</span>
-          {{else}}<span class="muted">—</span>{{end}}
-        </td>
-      </tr>
-      {{else}}
-      <tr><td colspan="6" class="muted">No actions yet.</td></tr>
-      {{end}}
-    </tbody>
-  </table>
+  {{range .Actions}}
+  <article class="action">
+    <div class="action-head">
+      <span class="pill {{.Status}}">{{.Status}}</span>
+      <strong>{{.Type}}</strong>
+      <span class="muted">{{reltime .CreatedAt}} · {{.CreatedBy}} · finished {{timeOrDash .FinishedAt}}</span>
+    </div>
+    {{if .Error}}<p class="action-error">{{deref .Error}}</p>{{end}}
+    {{if .Steps}}
+    <details class="steps" {{if .Error}}open{{end}}>
+      <summary>{{len .Steps}} step(s)</summary>
+      <ol class="steplog">
+        {{range .Steps}}
+        <li><span class="at">{{.At.Format "15:04:05"}}</span><span class="step">{{.Step}}</span>{{.Detail}}</li>
+        {{end}}
+      </ol>
+    </details>
+    {{end}}
+  </article>
+  {{else}}
+  <p class="muted">No actions yet.</p>
+  {{end}}
   <p class="count">{{len .Actions}} action(s)</p>
 </section>
 

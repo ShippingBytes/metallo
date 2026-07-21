@@ -133,26 +133,28 @@ th { font-size: .7rem; text-transform: uppercase; letter-spacing: .04em; color: 
 a { color: var(--accent); }
 
 /* --- state pills (templates use .pill.<state>; semantic mapping lives here) --- */
+/* Policy: pills are reserved for exceptions. Only `failed` and `ambiguous`
+   keep a filled colored pill; every other state collapses to plain muted
+   text so the exception pills stand out by shrinking the baseline. */
 .pill {
   display: inline-block; padding: .06rem .5rem; border-radius: var(--radius-pill);
   font-size: .72rem; font-weight: 600;
 }
-/* success — calm green */
-.pill.provisioned, .pill.succeeded, .pill.completed, .pill.available {
-  background: var(--ok-bg); color: var(--ok-fg);
-}
-/* in-progress / info — calm blue */
-.pill.provisioning, .pill.running, .pill.inspected, .pill.profile, .pill.pinned {
-  background: var(--info-bg); color: var(--info-fg);
-}
-/* neutral — calm gray */
-.pill.discovered, .pill.queued {
-  background: var(--neutral-pill-bg); color: var(--neutral-pill-fg);
-}
-/* warn — LOUD (ochre) */
-.pill.ambiguous { background: var(--warn-bg); color: var(--warn-fg); }
 /* danger — LOUD (red) */
 .pill.failed { background: var(--danger-bg); color: var(--danger-fg); }
+/* warn — LOUD (ochre) */
+.pill.ambiguous { background: var(--warn-bg); color: var(--warn-fg); }
+/* calm states — plain muted text (specificity 0,2,0 wins over .pill 0,1,0) */
+.pill.discovered, .pill.inspected, .pill.provisioning, .pill.provisioned,
+.pill.queued, .pill.succeeded, .pill.running, .pill.completed,
+.pill.available, .pill.pinned {
+  background: none; padding: 0; border-radius: 0; font-weight: 400; color: var(--muted);
+}
+/* identity label — plain mono name, not a state */
+.pill.profile {
+  background: none; padding: 0; border-radius: 0; font-weight: 400;
+  color: var(--ink); font-family: var(--font-mono); font-size: .8rem;
+}
 
 /* --- scan / diff --- */
 .scan-line { font-size: .85rem; padding: .35rem 0; }
@@ -161,14 +163,19 @@ a { color: var(--accent); }
 .diffpanel h3 { margin: .5rem 0 .25rem; font-size: .82rem; color: var(--muted); }
 
 /* --- action log --- */
+.action { padding: .6rem 0; border-bottom: 1px solid var(--border); }
+.action:last-child { border-bottom: 0; }
+.action-head { display: flex; align-items: baseline; gap: .6rem; flex-wrap: wrap; font-size: .85rem; }
+.action-head strong { font-size: .9rem; font-weight: 600; }
+.action-error { color: var(--danger-fg); font-size: .85rem; margin: .4rem 0; }
 details.steps { font-size: .8rem; margin: .2rem 0 .4rem; }
 details.steps summary { cursor: pointer; color: var(--muted); }
-ul.steplog { list-style: none; margin: .3rem 0 0; padding: 0; }
-ul.steplog li { padding: .15rem 0; border-bottom: 1px dotted var(--border); }
-ul.steplog .at {
+ul.steplog, ol.steplog { list-style: none; margin: .3rem 0 0; padding: 0; }
+ul.steplog li, ol.steplog li { padding: .15rem 0; border-bottom: 1px dotted var(--border); }
+ul.steplog .at, ol.steplog .at {
   color: var(--muted); font-family: var(--font-mono); font-size: .72rem; margin-right: .5rem;
 }
-ul.steplog .step { font-weight: 600; margin-right: .5rem; }
+ul.steplog .step, ol.steplog .step { font-weight: 600; margin-right: .5rem; }
 
 /* --- host detail --- */
 dl.factlist {
