@@ -173,6 +173,8 @@ func run(args []string, stdout *os.File) error {
 	engineWorkDir := fs.String("action-work-dir", "", "scratch dir for built ISOs and seed tars (default: under the OS temp dir)")
 	inspectTimeout := fs.Duration("inspect-timeout", 20*time.Minute, "inspect action: boot-to-manifest timeout")
 	provisionTimeout := fs.Duration("provision-timeout", 30*time.Minute, "provision action: boot-to-terminal-report timeout")
+	actionTTL := fs.Duration("action-ttl", time.Hour,
+		"how long an action may stay running before the stale-action sweeper reaps it as failed (crash-safety net; must exceed --inspect-timeout/--provision-timeout)")
 
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -304,6 +306,7 @@ func run(args []string, stdout *os.File) error {
 			LocalURL:         *localURL,
 			InspectTimeout:   *inspectTimeout,
 			ProvisionTimeout: *provisionTimeout,
+			ActionTTL:        *actionTTL,
 		})
 		cfg.BootAssets = engine.BootAssetsHandler()
 		reconciler = actions.NewReconciler(actions.ReconcilerConfig{

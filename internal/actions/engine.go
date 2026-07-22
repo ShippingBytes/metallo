@@ -73,6 +73,17 @@ type Config struct {
 	// InspectTokenTTL is the lifetime of engine-minted inspection tokens
 	// (default 2h).
 	InspectTokenTTL time.Duration
+
+	// ActionTTL is how long an action may stay "running" before the
+	// stale-action sweeper reaps it as failed (default 1h). The in-process
+	// InspectTimeout/ProvisionTimeout only bound a live worker; this is the
+	// crash-safety net that frees hosts stuck behind an action whose worker
+	// died. Must be > max(InspectTimeout, ProvisionTimeout) so it never
+	// preempts live work.
+	ActionTTL time.Duration
+	// ReapInterval is how often the sweeper probes for stale running actions
+	// (default 1m).
+	ReapInterval time.Duration
 }
 
 // Engine claims queued actions from the Postgres work queue (FOR UPDATE
@@ -119,6 +130,12 @@ func NewEngine(cfg Config) *Engine {
 	if cfg.InspectTokenTTL <= 0 {
 		cfg.InspectTokenTTL = 2 * time.Hour
 	}
+	if cfg.ActionTTL <= 0 {
+		cfg.ActionTTL = time.Hour
+	}
+	if cfg.ReapInterval <= 0 {
+		cfg.ReapInterval = time.Minute
+	}
 	return &Engine{cfg: cfg, logger: cfg.Logger, assets: newAssetRegistry()}
 }
 
@@ -147,7 +164,11 @@ func (e *Engine) Run(ctx context.Context) {
 			e.workerLoop(ctx, worker)
 		}(i)
 	}
-	for i := 0; i < e.cfg.Workers; i++ {
+	go func() {
+		defer func() { done <- struct{}{} }()
+		e.reapLoop(ctx)
+	}()
+	for i := 0; i < e.cfg.Workers+1; i++ {
 		<-done
 	}
 	e.logger.Info("action engine stopped")
@@ -172,6 +193,42 @@ func (e *Engine) workerLoop(ctx context.Context, worker int) {
 		}
 		e.execute(ctx, worker, a)
 	}
+}
+
+// reapLoop periodically sweeps running actions older than ActionTTL, flipping
+// them to failed. Crash-safety net for actions whose worker died mid-execution
+// (see Config.ActionTTL). Exits on ctx cancellation.
+func (e *Engine) reapLoop(ctx context.Context) {
+	ticker := time.NewTicker(e.cfg.ReapInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if err := e.reapOnce(ctx); err != nil && ctx.Err() == nil {
+				e.logger.Error("reaping stale actions", slog.String("error", err.Error()))
+			}
+		}
+	}
+}
+
+// reapOnce runs one sweep and logs each reaped action. Split out so tests can
+// drive a single tick without spinning a goroutine.
+func (e *Engine) reapOnce(ctx context.Context) error {
+	reaped, err := e.cfg.Store.ReapStaleActions(ctx, e.cfg.ActionTTL)
+	if err != nil {
+		return err
+	}
+	for _, a := range reaped {
+		e.logger.Warn("reaped stale action",
+			slog.String("action_id", a.ID.String()),
+			slog.String("action_type", a.Type),
+			slog.String("host_id", a.HostID.String()),
+			slog.Duration("ttl", e.cfg.ActionTTL),
+		)
+	}
+	return nil
 }
 
 // execute runs one claimed action to a terminal status.

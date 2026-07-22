@@ -482,6 +482,31 @@ func (s *Store) FinishAction(ctx context.Context, id uuid.UUID, status string, a
 	return actionFromRow(row), nil
 }
 
+// ReapStaleActions flips running actions whose started_at is older than ttl to
+// failed, stamping finished_at and an explanatory error. Returns the reaped
+// actions so the caller can log them. The action engine runs this on a timer
+// as a crash-safety net: the in-process InspectTimeout/ProvisionTimeout only
+// bound a live worker, so an action whose worker died stays "running" and
+// blocks its host forever (CountActiveActionsByHost counts running as active)
+// — reaping frees the host for the reconciler's next tick
+// (docs/02-architecture.md §4). Idempotent and safe across engine replicas.
+func (s *Store) ReapStaleActions(ctx context.Context, ttl time.Duration) ([]Action, error) {
+	cutoff := time.Now().Add(-ttl)
+	msg := fmt.Sprintf("action timed out: running longer than %s (reaped by stale-action sweeper)", ttl)
+	rows, err := s.q.ReapStaleActions(ctx, storedb.ReapStaleActionsParams{
+		Cutoff: pgtype.Timestamptz{Time: cutoff, Valid: true},
+		Error:  &msg,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("reaping stale actions: %w", err)
+	}
+	out := make([]Action, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, actionFromRow(r))
+	}
+	return out, nil
+}
+
 // CountActiveActionsByHost returns how many queued/running actions a host
 // has — the reconciler's "one thing at a time per host" guard.
 func (s *Store) CountActiveActionsByHost(ctx context.Context, hostID uuid.UUID) (int, error) {

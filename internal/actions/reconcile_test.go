@@ -173,6 +173,26 @@ func (f *fakeStore) CountActionsByHostAndType(ctx context.Context, hostID uuid.U
 	return n, nil
 }
 
+func (f *fakeStore) ReapStaleActions(ctx context.Context, ttl time.Duration) ([]store.Action, error) {
+	cutoff := time.Now().Add(-ttl)
+	msg := "action timed out (reaped by stale-action sweeper)"
+	var reaped []store.Action
+	for id, a := range f.actions {
+		if a.Status != store.ActionRunning || a.StartedAt == nil {
+			continue
+		}
+		if a.StartedAt.Before(cutoff) {
+			a.Status = store.ActionFailed
+			a.Error = &msg
+			now := time.Now()
+			a.FinishedAt = &now
+			f.actions[id] = a
+			reaped = append(reaped, a)
+		}
+	}
+	return reaped, nil
+}
+
 func (f *fakeStore) CreateInspectionToken(ctx context.Context, plaintext, createdBy string, ttl time.Duration) (store.InspectionToken, error) {
 	return store.InspectionToken{ID: uuid.New(), CreatedBy: createdBy, ExpiresAt: time.Now().Add(ttl)}, nil
 }

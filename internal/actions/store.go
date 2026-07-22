@@ -33,6 +33,7 @@ type Store interface {
 	AppendActionStep(ctx context.Context, id uuid.UUID, step, detail string) (store.Action, error)
 	FinishAction(ctx context.Context, id uuid.UUID, status string, actionErr *string) (store.Action, error)
 	SetActionToken(ctx context.Context, id uuid.UUID, plaintext string) (store.Action, error)
+	ReapStaleActions(ctx context.Context, ttl time.Duration) ([]store.Action, error)
 	CountActiveActionsByHost(ctx context.Context, hostID uuid.UUID) (int, error)
 	CountActionsByHostAndType(ctx context.Context, hostID uuid.UUID, actionType string) (int, error)
 

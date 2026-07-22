@@ -1055,6 +1055,55 @@ func (q *Queries) MarkHostProvisioned(ctx context.Context, arg MarkHostProvision
 	return i, err
 }
 
+const reapStaleActions = `-- name: ReapStaleActions :many
+UPDATE actions
+SET status = 'failed', error = $1, finished_at = now()
+WHERE status = 'running' AND started_at IS NOT NULL AND started_at < $2
+RETURNING id, host_id, type, status, steps, error, created_by, token_hash, created_at, started_at, finished_at
+`
+
+type ReapStaleActionsParams struct {
+	Error  *string            `json:"error"`
+	Cutoff pgtype.Timestamptz `json:"cutoff"`
+}
+
+// Reap running actions whose started_at is older than the cutoff: the worker
+// that claimed them is gone (crashed, lost the DB, OOM-killed) and the row
+// would otherwise block its host forever (CountActiveActionsByHost counts
+// running as active). Flip to failed so the reconciler can re-enqueue.
+// Idempotent and safe across engine replicas.
+func (q *Queries) ReapStaleActions(ctx context.Context, arg ReapStaleActionsParams) ([]Action, error) {
+	rows, err := q.db.Query(ctx, reapStaleActions, arg.Error, arg.Cutoff)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Action
+	for rows.Next() {
+		var i Action
+		if err := rows.Scan(
+			&i.ID,
+			&i.HostID,
+			&i.Type,
+			&i.Status,
+			&i.Steps,
+			&i.Error,
+			&i.CreatedBy,
+			&i.TokenHash,
+			&i.CreatedAt,
+			&i.StartedAt,
+			&i.FinishedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setActionTokenHash = `-- name: SetActionTokenHash :one
 UPDATE actions SET token_hash = $1 WHERE id = $2
 RETURNING id, host_id, type, status, steps, error, created_by, token_hash, created_at, started_at, finished_at

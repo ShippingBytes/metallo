@@ -263,6 +263,17 @@ UPDATE actions SET status = @status, error = @error, finished_at = now()
 WHERE id = @id
 RETURNING *;
 
+-- name: ReapStaleActions :many
+-- Reap running actions whose started_at is older than the cutoff: the worker
+-- that claimed them is gone (crashed, lost the DB, OOM-killed) and the row
+-- would otherwise block its host forever (CountActiveActionsByHost counts
+-- running as active). Flip to failed so the reconciler can re-enqueue.
+-- Idempotent and safe across engine replicas.
+UPDATE actions
+SET status = 'failed', error = @error, finished_at = now()
+WHERE status = 'running' AND started_at IS NOT NULL AND started_at < @cutoff
+RETURNING *;
+
 -- name: CountActiveActionsByHost :one
 -- "Active" = queued or running. The reconciler never enqueues work for a host
 -- that already has an action in flight.
