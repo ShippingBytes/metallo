@@ -47,7 +47,11 @@ for i in $(seq 1 "${NODES}"); do
   nvram="${STATE_DIR}/nvram/${name}_VARS.fd"
   mac="$(printf '52:54:00:be:ef:%02x' "${i}")"
 
-  qemu-img create -q -f qcow2 "${disk}" 1G
+  # Disk size is env-overridable so heavier demos (e.g. ubuntu-demo.sh, which
+  # writes a ~2.5 GiB real OS image) can ask for more headroom; default 1 GiB
+  # matches the ramdisk-only fleet-e2e/inspect demos.
+  DISK_GIB="${PROSPECT_E2E_DISK_GIB:-1}"
+  qemu-img create -q -f qcow2 "${disk}" "${DISK_GIB}G"
 
   "${VIRSH[@]}" define /dev/stdin >/dev/null <<EOF
 <domain type='${DOMAIN_TYPE}'>

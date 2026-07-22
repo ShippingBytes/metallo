@@ -195,3 +195,77 @@ Lab-specific mechanics, all measured and recorded in the contract doc:
 - The status-report JSONL (`state/provision-status.jsonl`) and marker log are
   kept in `state/` for post-run inspection; the summary prints the full
   recorded sequence.
+
+## Ubuntu "ssh-in-the-server" demo
+
+`ubuntu-demo.sh` is the real-OS counterpart to `fleet-e2e.sh`: the same
+server-driven discovery → auto-inspect → rule → provision loop, but the image
+is **Ubuntu Cloud** (not the tiny `seedboot` ramdisk) and the end state is a
+node you can SSH into. It's a fork of `fleet-e2e.sh`, so the same one-scan
+trigger, reconciler, and 2-worker engine drive everything.
+
+```console
+$ nix develop --command hack/e2e/ubuntu-demo.sh
+# ... scan → inspect → provision Ubuntu on both nodes ...
+# >>> Ubuntu nodes provisioned. SSH in with:
+# >>>   ssh -p 2222 ubuntu@localhost   (password: prospect)
+# >>>   ssh -p 2223 ubuntu@localhost   (password: prospect)
+# Ctrl-C tears down prospectd + the image server + the lab
+```
+
+What's different from `fleet-e2e.sh`:
+
+- **Disk/RAM**: nodes come up with 6 GiB disks and 2 GiB RAM (Ubuntu's raw
+  image is ~2.5 GiB and cloud-init needs more than the ramdisk's 1 GiB).
+  `up.sh`'s disk size is now env-overridable via `PROSPECT_E2E_DISK_GIB`
+  (default `1`, so `fleet-e2e.sh`/`inspect-e2e.sh` are unchanged).
+- **SSH `hostfwd`**: each node gets `127.0.0.1:2222+i-1 → guest:22` via a
+  `qemu:commandline` slirp netdev with `hostfwd`. The script redefines each
+  node's XML to swap the libvirt `<interface>` for that netdev. The NIC stays
+  on slirp's isolated `10.0.2.0/24` (so `10.0.2.2` → host `127.0.0.1` still
+  works for the ramdisk agent + image server) — `<portForward>` was avoided
+  because it needs the `passt` backend, which bridges the guest onto the
+  host's real LAN and breaks that model. The raw `virtio-net-pci` is added
+  outside libvirt's PCI allocator, so it's pinned to `pcie.0` slot `0x0a` to
+  avoid colliding with the `pcie-root-port` libvirt adds for the cdrom/disk
+  (an unpinned device landed on the same slot and failed power-on with
+  "PCI: slot 1 function 0 not available for pcie-root-port").
+- **Image prep (cached)**: Ubuntu publishes only qcow2, so the script
+  downloads `ubuntu-24.04-server-cloudimg-amd64.img`, converts it
+  `qcow2 → raw` (`qemu-img convert`), hashes the **uncompressed** raw (this is
+  `image_sha256` — the agent hashes the decompressed stream), `zstd -19`s it,
+  and serves it on `10.0.2.2` via `python3 -m http.server`, exactly like
+  `fleet-e2e.sh` serves its image. Artifacts cache under `hack/e2e/cache/`
+  (persistent — `down.sh` wipes `state/` but never `cache/`), keyed by image
+  basename, so re-runs skip the ~600 MB download + 2.5 GB convert and an
+  overridden `PROSPECT_UBUNTU_IMAGE` caches alongside the default instead of
+  clobbering it. Override the location with `PROSPECT_E2E_CACHE_DIR`.
+- **Profile `seed_user_data`**: a `#cloud-config` that sets the `ubuntu` user's
+  password and enables `ssh_pwauth`, so first boot is password-SSHable. The
+  engine still adds `meta-data` itself (`internal/actions/seed.go`).
+
+Env knobs (all optional):
+
+| env var                       | default        | meaning                              |
+|-------------------------------|----------------|--------------------------------------|
+| `PROSPECT_UBUNTU_NODES`        | `2`            | nodes to provision                    |
+| `PROSPECT_E2E_DISK_GIB`       | `6`            | per-node disk size (GiB)             |
+| `PROSPECT_UBUNTU_MEM_KIB`      | `2097152`      | per-node RAM (KiB; 2 GiB)             |
+| `PROSPECT_UBUNTU_SSH_PORT`     | `2222`         | base host ssh port (node i → +i-1)   |
+| `PROSPECT_UBUNTU_SSH_USER`     | `ubuntu`       | ssh user                              |
+| `PROSPECT_UBUNTU_SSH_PASS`     | `prospect`     | ssh password (cloud-injected)        |
+| `PROSPECT_UBUNTU_IMAGE`        | 24.04 cloudimg | qcow2 URL to provision from           |
+| `PROSPECT_E2E_CACHE_DIR`       | `hack/e2e/cache` | persistent image-artifact cache (qcow2/raw/zst/sha); survives `down.sh` |
+| `PROSPECT_UBUNTU_INSPECT_TIMEOUT`  | `900`  | seconds: scan → both inspected       |
+| `PROSPECT_UBUNTU_PROVISION_TIMEOUT`| `2400` | seconds: rule → both provisioned    |
+| `PROSPECT_UBUNTU_BOOT_TIMEOUT`     | `300`  | seconds: provisioned → sshable       |
+
+Notes / caveats:
+
+- **Slow first run** (~30–45 min): ~600 MB download + 2.5 GB qcow2→raw + zstd,
+  then imaging ~2.5 GB through a TCG ramdisk on each of 2 nodes. Re-runs are
+  fast (image is cached). All timeouts env-overridable.
+- **Password auth is intentionally insecure** (`prospect`); the lab runs with
+  `--auth=disabled` on loopback only. Not for any real network.
+- The ssh auto-probe needs `sshpass` on PATH; without it the script prints the
+  one-liners and skips the probe (you ssh in manually).

@@ -5,5 +5,6 @@
 *.qcow2
 *.iso
 /hack/e2e/state/
+/hack/e2e/cache/
 coverage.out
 /hack/dev/state/
