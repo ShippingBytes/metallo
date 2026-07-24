@@ -11,7 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/gianarb/prospect/internal/store"
+	"github.com/shippingbytes/metallo/internal/store"
 )
 
 // hostStore is the subset of *store.Store inventory needs, so tests can

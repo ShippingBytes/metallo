@@ -14,8 +14,8 @@
 #   provision_stub.py       serves image+seed, records status POSTs (JSONL)
 #                           and the first-boot marker
 #   build-iso.sh            provisioning ISO: same agent, cmdline gets
-#                           prospect.mode=provision + image/sha/seed/report
-#   prospectd inspect       (no --wait) insert vmedia, one-shot Cd, power on —
+#                           metallo.mode=provision + image/sha/seed/report
+#   metallod inspect       (no --wait) insert vmedia, one-shot Cd, power on —
 #                           the trigger is mode-agnostic BMC choreography
 #   phase A                 agent images the disk, verifies sha256, appends
 #                           CIDATA, POSTs start→steps→success, reboots
@@ -34,7 +34,7 @@
 # therefore defines the node with on_reboot=destroy: the agent's reboot parks
 # the domain off, and this script performs the eject → boot=disk → power-on
 # sequence the real action engine will drive on such BMCs. The agent's
-# prospect.reboot_delay exists for BMCs where the flip can happen in-flight.
+# metallo.reboot_delay exists for BMCs where the flip can happen in-flight.
 #
 # Idempotent, non-interactive, honest exit code; tears everything down on exit.
 # Run inside the nix devShell:  nix develop --command hack/e2e/provision-e2e.sh
@@ -45,10 +45,10 @@ RAMDISK_DIR="$(cd "${E2E_DIR}/../../ramdisk" && pwd)"
 REPO_ROOT="$(cd "${E2E_DIR}/../.." && pwd)"
 
 NODE="${NODE_PREFIX}-1"
-GUEST_MEM_KIB="${PROSPECT_PROVISION_MEM_KIB:-1048576}"    # 1 GiB
-PROVISION_TIMEOUT="${PROSPECT_PROVISION_TIMEOUT:-420}"    # s: trigger -> agent done (phase A)
-FIRSTBOOT_TIMEOUT="${PROSPECT_FIRSTBOOT_TIMEOUT:-300}"    # s: power on -> marker (phase B)
-SEED_HOSTNAME="prospect-e2e-host"
+GUEST_MEM_KIB="${METALLO_PROVISION_MEM_KIB:-1048576}"    # 1 GiB
+PROVISION_TIMEOUT="${METALLO_PROVISION_TIMEOUT:-420}"    # s: trigger -> agent done (phase A)
+FIRSTBOOT_TIMEOUT="${METALLO_FIRSTBOOT_TIMEOUT:-300}"    # s: power on -> marker (phase B)
+SEED_HOSTNAME="metallo-e2e-host"
 
 STUB_PID=""; ISOHTTP_PID=""
 
@@ -78,7 +78,7 @@ log "bringing up virtual rack (1 node)"
 "${E2E_DIR}/up.sh" 1 >/dev/null 2>&1 || die "lab up failed (run hack/e2e/up.sh 1 to see why)"
 
 CONSOLE_LOG="${STATE_DIR}/console-${NODE}.log"
-ISO="${STATE_DIR}/prospect-provision.iso"
+ISO="${STATE_DIR}/metallo-provision.iso"
 STATUS_LOG="${STATE_DIR}/provision-status.jsonl"
 MARKER_LOG="${STATE_DIR}/provision-marker.log"
 
@@ -124,8 +124,8 @@ PY
 log "building UEFI test image (ramdisk/build-image.sh)"
 "${RAMDISK_DIR}/build-image.sh" "${STATE_DIR}/image" >> "${STATE_DIR}/log/build-image.log" 2>&1 \
   || die "build-image.sh failed (see ${STATE_DIR}/log/build-image.log)"
-IMAGE_ZST="${STATE_DIR}/image/prospect-testimg.raw.zst"
-IMAGE_SHA="$(cat "${STATE_DIR}/image/prospect-testimg.sha256")"
+IMAGE_ZST="${STATE_DIR}/image/metallo-testimg.raw.zst"
+IMAGE_SHA="$(cat "${STATE_DIR}/image/metallo-testimg.sha256")"
 log "image: ${IMAGE_ZST} ($(du -h "${IMAGE_ZST}" | cut -f1)), uncompressed sha256=${IMAGE_SHA}"
 
 # --- provision stub (image + seed + status + marker) -------------------------
@@ -159,10 +159,10 @@ log "provision stub on 127.0.0.1:${STUB_PORT} (guest sees ${SERVER_URL})"
 
 # --- token + provisioning ISO ------------------------------------------------
 PROV_TOKEN="e2e-$(head -c16 /dev/urandom | od -An -tx1 | tr -d ' \n')"
-log "minted provisioning token (${#PROV_TOKEN} chars) for X-Prospect-Token"
+log "minted provisioning token (${#PROV_TOKEN} chars) for X-Metallo-Token"
 
 log "building provisioning ISO (mode=provision, report=/provision-status)"
-PROSPECT_CMDLINE_EXTRA="prospect.mode=provision prospect.image=${SERVER_URL}/image.raw.zst prospect.image_sha256=${IMAGE_SHA} prospect.seed=${SERVER_URL}/seed.tar prospect.report=/provision-status prospect.reboot_delay=3" \
+METALLO_CMDLINE_EXTRA="metallo.mode=provision metallo.image=${SERVER_URL}/image.raw.zst metallo.image_sha256=${IMAGE_SHA} metallo.seed=${SERVER_URL}/seed.tar metallo.report=/provision-status metallo.reboot_delay=3" \
   "${RAMDISK_DIR}/build-iso.sh" "${SERVER_URL}" "${ISO}" "${PROV_TOKEN}" \
   >> "${STATE_DIR}/log/build-iso.log" 2>&1 \
   || die "build-iso.sh failed (see ${STATE_DIR}/log/build-iso.log)"
@@ -180,17 +180,17 @@ done
 ISO_URL="http://127.0.0.1:${ISO_PORT}/$(basename "${ISO}")"
 log "serving ISO at ${ISO_URL}"
 
-# --- build prospectd + trigger the provisioning boot -------------------------
-log "building prospectd"
-( cd "${REPO_ROOT}" && GOTOOLCHAIN=local go build -o "${STATE_DIR}/prospectd" ./cmd/prospectd ) \
-  || die "prospectd build failed"
+# --- build metallod + trigger the provisioning boot -------------------------
+log "building metallod"
+( cd "${REPO_ROOT}" && GOTOOLCHAIN=local go build -o "${STATE_DIR}/metallod" ./cmd/metallod ) \
+  || die "metallod build failed"
 
 # The trigger (insert vmedia, one-shot Cd override, power on) is identical for
-# inspection and provisioning — reuse `prospectd inspect` WITHOUT --wait (its
+# inspection and provisioning — reuse `metallod inspect` WITHOUT --wait (its
 # wait semantics are poweroff-shaped; we watch status reports instead).
-log "prospectd inspect (trigger only, no --wait): vmedia insert + Cd once + power on"
+log "metallod inspect (trigger only, no --wait): vmedia insert + Cd once + power on"
 set +e
-"${STATE_DIR}/prospectd" inspect \
+"${STATE_DIR}/metallod" inspect \
   --endpoint "${SUSHY_IP}:${SUSHY_PORT}" --scheme http \
   --cred "${BMC_USER}:${BMC_PASS}" \
   --system "${DOM_UUID}" --iso-url "${ISO_URL}" 2>&1 | sed 's/^/    trigger| /'
@@ -258,7 +258,7 @@ if [ -s "${STATUS_LOG}" ]; then
 
   if grep -q "status:" "${STATE_DIR}/log/provision-stub.log" 2>/dev/null \
      && ! grep -q "rejected status" "${STATE_DIR}/log/provision-stub.log"; then
-    record PASS "Status POSTs authenticated" "X-Prospect-Token accepted on all reports"
+    record PASS "Status POSTs authenticated" "X-Metallo-Token accepted on all reports"
   else
     record FAIL "Status POSTs authenticated" "stub rejected at least one report"
   fi

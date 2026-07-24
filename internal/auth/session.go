@@ -15,8 +15,8 @@ import (
 // sessionCookieName is the browser session cookie; oauthStateCookieName holds
 // the short-lived PKCE verifier + CSRF state between /login and /callback.
 const (
-	sessionCookieName    = "prospect_session"
-	oauthStateCookieName = "prospect_oauth"
+	sessionCookieName    = "metallo_session"
+	oauthStateCookieName = "metallo_oauth"
 )
 
 // session is the payload sealed into the browser cookie after a successful
@@ -47,7 +47,7 @@ type sessionCodec struct {
 
 // newSessionCodec builds a codec from secret. An empty secret triggers a
 // generated random key and a loud warning: sessions then do not survive a
-// prospectd restart (docs task: "generate+warn if absent").
+// metallod restart (docs task: "generate+warn if absent").
 func newSessionCodec(secret string, logger *slog.Logger) (*sessionCodec, error) {
 	var key [32]byte
 	if secret == "" {
@@ -55,7 +55,7 @@ func newSessionCodec(secret string, logger *slog.Logger) (*sessionCodec, error) 
 			return nil, fmt.Errorf("generating session key: %w", err)
 		}
 		if logger != nil {
-			logger.Warn("PROSPECT_SESSION_KEY unset: generated an ephemeral session key — all UI sessions are invalidated on restart; set PROSPECT_SESSION_KEY in production")
+			logger.Warn("METALLO_SESSION_KEY unset: generated an ephemeral session key — all UI sessions are invalidated on restart; set METALLO_SESSION_KEY in production")
 		}
 	} else {
 		key = sha256.Sum256([]byte(secret))

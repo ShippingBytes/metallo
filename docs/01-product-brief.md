@@ -1,6 +1,6 @@
-# Prospect — Product Brief
+# Metallo — Product Brief
 
-> Working codename. "Prospecting" = going out and discovering metal. Rename freely.
+> Working codename. "Metalloing" = going out and discovering metal. Rename freely.
 
 ## One-liner
 
@@ -27,14 +27,14 @@ Every incumbent has a prerequisite stack:
 | Tinkerbell | Five cooperating services (Smee, Hegel, Tink, Rufio, HookOS) |
 | beskar7 | Kubernetes + Cluster API |
 
-Prospect inverts this: **the control plane is itself trivially operable.** One
+Metallo inverts this: **the control plane is itself trivially operable.** One
 deployable + Postgres. It runs *before* any other infrastructure exists, because
-its job is to create that infrastructure. Kubernetes is a *consumer* of Prospect
+its job is to create that infrastructure. Kubernetes is a *consumer* of Metallo
 (via a thin Cluster API adapter, later), never its runtime.
 
 ## The wedge: discovery-first
 
-The demo that sells the product: rack lands → operator gives Prospect a management
+The demo that sells the product: rack lands → operator gives Metallo a management
 CIDR and BMC credentials → minutes later the fleet exists in inventory — models,
 serials, firmware levels, health — with **zero per-host declaration**. Incumbents
 make you hand-declare every host before they'll acknowledge it exists.
@@ -76,7 +76,7 @@ operate**:
 - **Secondary:** colo/hosting providers and enterprises with heterogeneous
   fleets (the quirks layer matters most here).
 - **Tertiary (adoption funnel):** homelab / small-shop users — the single-binary
-  story makes Prospect the thing people can actually try on three machines.
+  story makes Metallo the thing people can actually try on three machines.
 
 ## Scope
 
@@ -95,7 +95,7 @@ it does not program switches).
 
 ## Differentiation summary
 
-| | Prospect | Metal3 | Tinkerbell | beskar7 |
+| | Metallo | Metal3 | Tinkerbell | beskar7 |
 |---|---|---|---|---|
 | Runs standalone | **yes — binary+Postgres** | no (needs K8s) | partially (many services) | no (needs K8s+CAPI) |
 | Zero-touch discovery | **yes — CIDR scan** | no | no | no |

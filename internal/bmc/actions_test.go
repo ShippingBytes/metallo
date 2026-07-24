@@ -234,7 +234,7 @@ func TestInsertVirtualMediaRequestShape(t *testing.T) {
 	defer srv.Close()
 	c := connectMock(t, srv)
 
-	url := "http://10.0.2.2:9000/prospect.iso"
+	url := "http://10.0.2.2:9000/metallo.iso"
 	if err := c.InsertVirtualMedia(context.Background(), "1", url); err != nil {
 		t.Fatalf("InsertVirtualMedia: %v", err)
 	}

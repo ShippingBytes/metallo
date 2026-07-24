@@ -1,4 +1,4 @@
-// Package version holds build-time identity for the prospectd binary:
+// Package version holds build-time identity for the metallod binary:
 // version, commit, and build date, injected via -ldflags at build time
 // (see the Makefile's "build" target). It backs the GET /version endpoint
 // and the mode/version fields on GET /healthz.

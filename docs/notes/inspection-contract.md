@@ -6,7 +6,7 @@ implement exactly this; changes require editing this doc first.
 ## Endpoint
 
 `POST {server}/api/v1/inspections` — authenticated by a **single-use
-inspection token** in the `X-Prospect-Token` header (Phase 1 security,
+inspection token** in the `X-Metallo-Token` header (Phase 1 security,
 docs/02-architecture.md §6). This replaces the earlier "no auth" spike TODO.
 
 - An admin mints a token: `POST /api/v1/inspection-tokens` → `201 {"token":
@@ -14,9 +14,9 @@ docs/02-architecture.md §6). This replaces the earlier "no auth" spike TODO.
   and never again; the server stores only its SHA-256 hash. Default TTL 1h;
   override with `{"ttl_seconds": N}` in the request body.
 - The token is baked into the inspection ISO's kernel cmdline as
-  `prospect.token=<plaintext>` (ramdisk/build-iso.sh); the ramdisk agent
-  (`prospect-inspect`) reads it alongside `prospect.server=` and sends it as
-  `X-Prospect-Token` when POSTing the manifest.
+  `metallo.token=<plaintext>` (ramdisk/build-iso.sh); the ramdisk agent
+  (`metallo-inspect`) reads it alongside `metallo.server=` and sends it as
+  `X-Metallo-Token` when POSTing the manifest.
 - The server validates it: **valid + unexpired + unused** → proceed and mark it
   used (single-use, atomic); otherwise **`401`**. A missing header is also
   `401`. The check is independent of OIDC — the ramdisk carries no user
@@ -66,6 +66,6 @@ Redfish/DMTF terms where they exist (docs/04 §3).
 ## In-guest server discovery
 
 The ramdisk agent reads the server URL from the kernel cmdline
-(`prospect.server=http://10.0.2.2:PORT`), baked into the ISO's bootloader
+(`metallo.server=http://10.0.2.2:PORT`), baked into the ISO's bootloader
 config at build time. (10.0.2.2 = host as seen from QEMU user-mode/slirp nets.)
-The inspection token travels the same way (`prospect.token=<plaintext>`).
+The inspection token travels the same way (`metallo.token=<plaintext>`).

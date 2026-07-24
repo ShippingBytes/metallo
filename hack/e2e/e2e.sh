@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# e2e.sh — the full Prospect vertical slice against the virtual rack:
+# e2e.sh — the full Metallo vertical slice against the virtual rack:
 #
 #   up.sh N                 virtual rack: N UEFI VMs + sushy Redfish BMC
 #   postgres.sh start       throwaway Postgres on 127.0.0.1:5433
-#   build + run prospectd   --mode=all on a random free port, backgrounded
+#   build + run metallod   --mode=all on a random free port, backgrounded
 #   POST /api/v1/scans      discover the rack over Redfish
 #   poll  /api/v1/scans/ID  until the scan finishes
 #   assert /api/v1/hosts    exactly N hosts, vendor+serial populated
 #   assert GET /            the HTML UI lists every discovered serial
 #   re-POST the scan        hosts count STILL N (upsert), last_seen advanced
 #
-# Idempotent, non-interactive, honest exit code. Tears down prospectd,
+# Idempotent, non-interactive, honest exit code. Tears down metallod,
 # Postgres, and the lab on exit — even on failure — via an EXIT trap. Run it
 # inside the nix devShell (or via `make e2e`), which provides qemu,
 # sushy-emulator, and postgresql_16.
@@ -20,25 +20,25 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 DEV_DIR="$(cd "${E2E_DIR}/../dev" && pwd)"
 REPO_ROOT="$(cd "${E2E_DIR}/../.." && pwd)"
 
-NODES="${PROSPECT_E2E_NODES:-3}"
-SCAN_TIMEOUT="${PROSPECT_E2E_SCAN_TIMEOUT:-60}" # seconds to wait for a scan
+NODES="${METALLO_E2E_NODES:-3}"
+SCAN_TIMEOUT="${METALLO_E2E_SCAN_TIMEOUT:-60}" # seconds to wait for a scan
 PGPORT=5433
-PGDATABASE=prospect
+PGDATABASE=metallo
 DB_URL="postgres://127.0.0.1:${PGPORT}/${PGDATABASE}?sslmode=disable"
 
-# Auth: a local dex OIDC issuer + two lab users. prospectd runs with auth
+# Auth: a local dex OIDC issuer + two lab users. metallod runs with auth
 # ENABLED (the default); the API is exercised with bearer id_tokens obtained
 # from dex via the password grant (docs/02-architecture.md §6).
 DEX_ADDR="127.0.0.1:5556"
 DEX_ISSUER="http://${DEX_ADDR}"
-DEX_CLIENT_ID="prospect-ui"
-ADMIN_USER="admin@prospect.lab";  ADMIN_PW="prospect-admin"
-VIEWER_USER="viewer@prospect.lab"; VIEWER_PW="prospect-viewer"
+DEX_CLIENT_ID="metallo-ui"
+ADMIN_USER="admin@metallo.lab";  ADMIN_PW="metallo-admin"
+VIEWER_USER="viewer@metallo.lab"; VIEWER_PW="metallo-viewer"
 ADMIN_TOKEN=""; VIEWER_TOKEN=""
 
-PROSPECTD_DIR=""     # set once up.sh has (re)created STATE_DIR
-PROSPECTD_PID=""
-PROSPECTD_LOG=""
+METALLOD_DIR=""     # set once up.sh has (re)created STATE_DIR
+METALLOD_PID=""
+METALLOD_LOG=""
 BASE=""
 
 PASS=0; FAIL=0; RESULTS=()
@@ -51,10 +51,10 @@ record() { # record <PASS|FAIL> <name> [detail]
 
 cleanup() {
   set +e
-  if [ -n "${PROSPECTD_PID}" ] && kill -0 "${PROSPECTD_PID}" 2>/dev/null; then
-    kill "${PROSPECTD_PID}" 2>/dev/null
-    wait "${PROSPECTD_PID}" 2>/dev/null
-    log "stopped prospectd (pid ${PROSPECTD_PID})"
+  if [ -n "${METALLOD_PID}" ] && kill -0 "${METALLOD_PID}" 2>/dev/null; then
+    kill "${METALLOD_PID}" 2>/dev/null
+    wait "${METALLOD_PID}" 2>/dev/null
+    log "stopped metallod (pid ${METALLOD_PID})"
   fi
   "${DEV_DIR}/postgres.sh" stop >/dev/null 2>&1 && log "stopped postgres"
   "${DEV_DIR}/dex.sh" stop >/dev/null 2>&1 && log "stopped dex"
@@ -67,12 +67,12 @@ free_port() {
   python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()'
 }
 
-# --- setup: lab, postgres (reset to a clean db), prospectd -------------------
+# --- setup: lab, postgres (reset to a clean db), metallod -------------------
 log "bringing up virtual rack (${NODES} node(s))"
 "${E2E_DIR}/up.sh" "${NODES}" >/dev/null 2>&1 || die "lab up failed (run hack/e2e/up.sh ${NODES} to see why)"
-PROSPECTD_DIR="${STATE_DIR}/prospectd"
-PROSPECTD_LOG="${PROSPECTD_DIR}/prospectd.log"
-mkdir -p "${PROSPECTD_DIR}"
+METALLOD_DIR="${STATE_DIR}/metallod"
+METALLOD_LOG="${METALLOD_DIR}/metallod.log"
+mkdir -p "${METALLOD_DIR}"
 
 log "starting postgres"
 "${DEV_DIR}/postgres.sh" start >/dev/null 2>&1 || die "postgres start failed"
@@ -84,38 +84,38 @@ psql -h 127.0.0.1 -p "${PGPORT}" -d postgres -v ON_ERROR_STOP=1 \
   -c "DROP DATABASE IF EXISTS ${PGDATABASE} WITH (FORCE);" >/dev/null || die "dropping db failed"
 createdb -h 127.0.0.1 -p "${PGPORT}" "${PGDATABASE}" || die "creating db failed"
 
-log "building prospectd"
-( cd "${REPO_ROOT}" && go build -o "${PROSPECTD_DIR}/prospectd" ./cmd/prospectd ) || die "build failed"
+log "building metallod"
+( cd "${REPO_ROOT}" && go build -o "${METALLOD_DIR}/metallod" ./cmd/metallod ) || die "build failed"
 
 PORT="$(free_port)"
 BASE="http://127.0.0.1:${PORT}"
 
-# Start dex first: prospectd contacts the issuer at startup. Register this
+# Start dex first: metallod contacts the issuer at startup. Register this
 # run's callback so a browser login would also work (the assertions below use
 # the password grant + the unauthenticated redirect, neither of which needs it).
 log "starting dex (issuer ${DEX_ISSUER})"
-PROSPECT_DEX_ADDR="${DEX_ADDR}" \
-PROSPECT_DEX_REDIRECT_URIS="${BASE}/callback" \
+METALLO_DEX_ADDR="${DEX_ADDR}" \
+METALLO_DEX_REDIRECT_URIS="${BASE}/callback" \
   "${DEV_DIR}/dex.sh" start >/dev/null 2>&1 || die "dex start failed"
 
-log "starting prospectd on ${BASE} (--mode=all, auth ENABLED)"
-PROSPECT_DB_URL="${DB_URL}" \
-PROSPECT_SESSION_KEY="e2e-session-key-not-secret" \
-  "${PROSPECTD_DIR}/prospectd" \
+log "starting metallod on ${BASE} (--mode=all, auth ENABLED)"
+METALLO_DB_URL="${DB_URL}" \
+METALLO_SESSION_KEY="e2e-session-key-not-secret" \
+  "${METALLOD_DIR}/metallod" \
   --mode=all --listen "127.0.0.1:${PORT}" --log-level info \
   --oidc-issuer "${DEX_ISSUER}" --oidc-client-id "${DEX_CLIENT_ID}" \
   --oidc-redirect-url "${BASE}/callback" \
   --auth-admin-email "${ADMIN_USER}" --auth-viewer-email "${VIEWER_USER}" \
-  >"${PROSPECTD_LOG}" 2>&1 &
-PROSPECTD_PID=$!
+  >"${METALLOD_LOG}" 2>&1 &
+METALLOD_PID=$!
 
 for _ in $(seq 1 60); do
   curl -sf -o /dev/null "${BASE}/healthz" 2>/dev/null && break
-  kill -0 "${PROSPECTD_PID}" 2>/dev/null || die "prospectd exited early (see ${PROSPECTD_LOG})"
+  kill -0 "${METALLOD_PID}" 2>/dev/null || die "metallod exited early (see ${METALLOD_LOG})"
   sleep 0.25
 done
-curl -sf -o /dev/null "${BASE}/healthz" 2>/dev/null || die "prospectd not answering on ${BASE} (see ${PROSPECTD_LOG})"
-log "prospectd healthy (pid ${PROSPECTD_PID})"
+curl -sf -o /dev/null "${BASE}/healthz" 2>/dev/null || die "metallod not answering on ${BASE} (see ${METALLOD_LOG})"
+log "metallod healthy (pid ${METALLOD_PID})"
 
 # --- obtain bearer tokens from dex (password grant) --------------------------
 get_token() { # get_token <user> <pass> -> id_token on stdout
@@ -298,8 +298,8 @@ for r in "${RESULTS[@]}"; do echo "  ${r}"; done
 echo "  ---"
 echo "  ${PASS} passed, ${FAIL} failed"
 if [ "${FAIL}" -ne 0 ]; then
-  echo "  --- prospectd log (tail) ---"
-  tail -n 25 "${PROSPECTD_LOG}" 2>/dev/null | sed 's/^/  /'
+  echo "  --- metallod log (tail) ---"
+  tail -n 25 "${METALLOD_LOG}" 2>/dev/null | sed 's/^/  /'
   echo "  RESULT: FAIL"
   exit 1
 fi

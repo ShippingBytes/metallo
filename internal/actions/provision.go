@@ -11,8 +11,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/gianarb/prospect/internal/bmc"
-	"github.com/gianarb/prospect/internal/store"
+	"github.com/shippingbytes/metallo/internal/bmc"
+	"github.com/shippingbytes/metallo/internal/store"
 )
 
 // Report-derived step names the API's provisioning report handler appends
@@ -82,7 +82,7 @@ func (e *Engine) executeProvision(ctx context.Context, r *run) error {
 
 	// --- boot token ----------------------------------------------------------
 	// One token authenticates everything this action's guest does: status
-	// report POSTs (X-Prospect-Token, checked against the hash stored on
+	// report POSTs (X-Metallo-Token, checked against the hash stored on
 	// the action row) and the seed tar fetch (token-in-URL — the agent only
 	// sends the header on POSTs, so GET auth is possession of the token).
 	token, err := randSecret(24)
@@ -110,7 +110,7 @@ func (e *Engine) executeProvision(ctx context.Context, r *run) error {
 		if err := os.WriteFile(seedPath, tarBytes, 0o600); err != nil {
 			return fail("render-seed", err)
 		}
-		// Relative URL: the agent resolves it against prospect.server
+		// Relative URL: the agent resolves it against metallo.server
 		// (= ExternalURL), keeping one base for everything guest-side.
 		seedArg = "/boot/" + token + "/seed.tar"
 		r.step(ctx, "render-seed", fmt.Sprintf("user-data rendered (%d bytes), seed tar packaged", len(userData)))
@@ -119,10 +119,10 @@ func (e *Engine) executeProvision(ctx context.Context, r *run) error {
 	}
 
 	// --- build + publish the provisioning ISO --------------------------------
-	extra := fmt.Sprintf("prospect.mode=provision prospect.image=%s prospect.image_sha256=%s prospect.report=/api/v1/provisions/%s/status prospect.reboot_delay=%d",
+	extra := fmt.Sprintf("metallo.mode=provision metallo.image=%s metallo.image_sha256=%s metallo.report=/api/v1/provisions/%s/status metallo.reboot_delay=%d",
 		profile.ImageURL, strings.ToLower(profile.ImageSHA256), r.action.ID, e.cfg.RebootDelaySeconds)
 	if seedArg != "" {
-		extra += " prospect.seed=" + seedArg
+		extra += " metallo.seed=" + seedArg
 	}
 	isoPath := filepath.Join(e.cfg.WorkDir, fmt.Sprintf("provision-%s.iso", r.action.ID))
 	if err := e.buildISO(ctx, isoPath, token, extra); err != nil {
@@ -166,7 +166,7 @@ func (e *Engine) executeProvision(ctx context.Context, r *run) error {
 	// BootSourceOverrideEnabled=Once and applies media/boot changes only to
 	// the *persistent* libvirt config — an in-place guest reboot would boot
 	// the ISO again. The agent's success report is therefore our cue to
-	// eject the media and set boot-to-disk inside its prospect.reboot_delay
+	// eject the media and set boot-to-disk inside its metallo.reboot_delay
 	// window; the lab additionally defines nodes with on_reboot=destroy so
 	// the agent's reboot parks the domain off and we power it back on below.
 	// On spec-compliant BMCs the one-shot Cd override has already expired,

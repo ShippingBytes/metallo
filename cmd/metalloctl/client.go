@@ -14,7 +14,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// defaultServer is used when neither --server nor PROSPECT_SERVER is set.
+// defaultServer is used when neither --server nor METALLO_SERVER is set.
 const defaultServer = "http://127.0.0.1:8420"
 
 // APIError is returned by every Client method for a non-2xx response. It
@@ -37,7 +37,7 @@ func (e *APIError) Error() string {
 	return fmt.Sprintf("%s %s: %d %s: %s", e.Method, e.Path, e.StatusCode, http.StatusText(e.StatusCode), msg)
 }
 
-// Client is a minimal HTTP client for the prospectd REST API
+// Client is a minimal HTTP client for the metallod REST API
 // (internal/api/router.go). It sends the bearer token (if any) on every
 // request and never logs or otherwise surfaces it.
 type Client struct {

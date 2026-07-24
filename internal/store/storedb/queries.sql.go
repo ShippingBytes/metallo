@@ -186,7 +186,7 @@ type CountHostsByStateRow struct {
 	N     int64  `json:"n"`
 }
 
-// Cheap COUNT ... GROUP BY for the prospect_hosts_by_state gauge
+// Cheap COUNT ... GROUP BY for the metallo_hosts_by_state gauge
 // (docs/02-architecture.md §7); runs on every Prometheus scrape.
 func (q *Queries) CountHostsByState(ctx context.Context) ([]CountHostsByStateRow, error) {
 	rows, err := q.db.Query(ctx, countHostsByState)

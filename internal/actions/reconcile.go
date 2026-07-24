@@ -11,9 +11,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/gianarb/prospect/internal/inventory"
-	"github.com/gianarb/prospect/internal/rules"
-	"github.com/gianarb/prospect/internal/store"
+	"github.com/shippingbytes/metallo/internal/inventory"
+	"github.com/shippingbytes/metallo/internal/rules"
+	"github.com/shippingbytes/metallo/internal/store"
 )
 
 // ReconcilerPrincipal is the created_by value on reconciler-enqueued

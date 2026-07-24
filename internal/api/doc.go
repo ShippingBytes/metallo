@@ -1,5 +1,5 @@
-// Package api owns HTTP route registration for prospectd: it builds the
-// chi.Router that cmd/prospectd mounts and serves, and is the single place
+// Package api owns HTTP route registration for metallod: it builds the
+// chi.Router that cmd/metallod mounts and serves, and is the single place
 // new endpoints get wired in as the surface grows toward the OpenAPI-first
 // contract described below.
 //

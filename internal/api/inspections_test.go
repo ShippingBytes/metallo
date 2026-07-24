@@ -9,7 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/gianarb/prospect/internal/store"
+	"github.com/shippingbytes/metallo/internal/store"
 )
 
 // validManifestBody returns a well-formed contract manifest body

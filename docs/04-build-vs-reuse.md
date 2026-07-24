@@ -1,4 +1,4 @@
-# Prospect — Build vs. Reuse, Stack & License Policy
+# Metallo — Build vs. Reuse, Stack & License Policy
 
 Status: draft v0.1 — licenses spot-checked 2026-07-17; CI enforcement (below)
 is the real guarantee, not this table.
@@ -12,9 +12,9 @@ is the real guarantee, not this table.
   build.** The UI consumes only the public REST API — it keeps the API honest.
 - **Module discipline for later splitting:** `internal/` packages per domain
   (`discovery`, `bmc`, `inventory`, `rules`, `actions`, `registry`, `api`,
-  `ui`, `agent`) with interfaces at the seams; `cmd/prospectd` composes them.
+  `ui`, `agent`) with interfaces at the seams; `cmd/metallod` composes them.
   Delivering separate server/agent/cli binaries later = new `cmd/` mains, no
-  refactor. The ramdisk agent is already its own binary (`cmd/prospect-ramdisk`).
+  refactor. The ramdisk agent is already its own binary (`cmd/metallo-ramdisk`).
 
 ## 2. License policy
 

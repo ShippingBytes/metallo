@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/gianarb/prospect/internal/auth"
+	"github.com/shippingbytes/metallo/internal/auth"
 )
 
 // defaultInspectionTokenTTL is the lifetime of a freshly minted inspection
@@ -29,7 +29,7 @@ type createInspectionTokenResponse struct {
 // createInspectionTokenHandler handles POST /api/v1/inspection-tokens
 // (admin-only via the chokepoint, since POST is a write method). It generates
 // a high-entropy token, stores only its hash, and returns the plaintext once
-// for baking into a ramdisk's kernel cmdline (prospect.token=...).
+// for baking into a ramdisk's kernel cmdline (metallo.token=...).
 func createInspectionTokenHandler(cfg Config) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if cfg.Store == nil {

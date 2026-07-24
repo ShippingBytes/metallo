@@ -1,4 +1,4 @@
-// Package store owns Postgres access for prospectd's server mode: plain SQL
+// Package store owns Postgres access for metallod's server mode: plain SQL
 // via pgx/sqlc (no ORM), schema migrations, and the SKIP LOCKED work-queue
 // primitives the reconciler and action engine build on. Postgres is the
 // only stateful dependency in the deployment shape.

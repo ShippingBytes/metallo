@@ -2,7 +2,7 @@ package auth
 
 import "strings"
 
-// RoleMapper resolves an authenticated identity to a Prospect Role. Group
+// RoleMapper resolves an authenticated identity to a Metallo Role. Group
 // membership is the primary mechanism (docs/02-architecture.md §6: RBAC over
 // OIDC groups); email mappings are a convenience for lab IdPs whose local
 // connector emits no groups claim (dex static passwords), so the same code

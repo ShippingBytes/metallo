@@ -11,9 +11,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/gianarb/prospect/internal/auth"
-	"github.com/gianarb/prospect/internal/inventory"
-	"github.com/gianarb/prospect/internal/store"
+	"github.com/shippingbytes/metallo/internal/auth"
+	"github.com/shippingbytes/metallo/internal/inventory"
+	"github.com/shippingbytes/metallo/internal/store"
 )
 
 // defaultActionsLimit caps GET /api/v1/actions when ?limit is absent.

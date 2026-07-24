@@ -9,7 +9,7 @@ import (
 
 // AppMetrics are the application-level instruments docs/02-architecture.md
 // §7 calls out by name: scans (started/completed/failed, duration) and
-// inspections received. cmd/prospectd's wiring (a later change) calls
+// inspections received. cmd/metallod's wiring (a later change) calls
 // these directly from the scan runner and the inspection handler; this
 // package only defines and constructs them so that wiring has something
 // ready to call.
@@ -32,7 +32,7 @@ type AppMetrics struct {
 // newAppMetrics constructs every AppMetrics instrument against meter.
 func newAppMetrics(meter metric.Meter) (*AppMetrics, error) {
 	scansStarted, err := meter.Int64Counter(
-		"prospect_scans_started",
+		"metallo_scans_started",
 		metric.WithDescription("Discovery scans started"),
 		metric.WithUnit("{scan}"),
 	)
@@ -41,7 +41,7 @@ func newAppMetrics(meter metric.Meter) (*AppMetrics, error) {
 	}
 
 	scansCompleted, err := meter.Int64Counter(
-		"prospect_scans_completed",
+		"metallo_scans_completed",
 		metric.WithDescription("Discovery scans that finished successfully"),
 		metric.WithUnit("{scan}"),
 	)
@@ -50,7 +50,7 @@ func newAppMetrics(meter metric.Meter) (*AppMetrics, error) {
 	}
 
 	scansFailed, err := meter.Int64Counter(
-		"prospect_scans_failed",
+		"metallo_scans_failed",
 		metric.WithDescription("Discovery scans that finished with an error"),
 		metric.WithUnit("{scan}"),
 	)
@@ -59,7 +59,7 @@ func newAppMetrics(meter metric.Meter) (*AppMetrics, error) {
 	}
 
 	scanDuration, err := meter.Float64Histogram(
-		"prospect_scan_duration_seconds",
+		"metallo_scan_duration_seconds",
 		metric.WithDescription("Discovery scan duration from start to terminal state"),
 		metric.WithUnit("s"),
 	)
@@ -68,7 +68,7 @@ func newAppMetrics(meter metric.Meter) (*AppMetrics, error) {
 	}
 
 	inspectionsReceived, err := meter.Int64Counter(
-		"prospect_inspections_received",
+		"metallo_inspections_received",
 		metric.WithDescription("Accepted hardware-inspection manifests (POST /api/v1/inspections)"),
 		metric.WithUnit("{inspection}"),
 	)
@@ -89,7 +89,7 @@ func newAppMetrics(meter metric.Meter) (*AppMetrics, error) {
 // §7 calls out ("metrics (hosts by state...)"): on every collection (e.g.
 // every Prometheus scrape) f is called once and its result — a map of
 // lifecycle state name to current host count — becomes one
-// prospect_hosts_by_state{state="..."} observation per entry. f should be
+// metallo_hosts_by_state{state="..."} observation per entry. f should be
 // cheap (a COUNT...GROUP BY query, not a full table scan) since it runs on
 // every scrape.
 //
@@ -100,7 +100,7 @@ func (p *Providers) RegisterHostsByState(f func() map[string]int) (metric.Regist
 	meter := p.MeterProvider.Meter(p.meterName)
 
 	gauge, err := meter.Int64ObservableGauge(
-		"prospect_hosts_by_state",
+		"metallo_hosts_by_state",
 		metric.WithDescription("Current host count by lifecycle state"),
 		metric.WithUnit("{host}"),
 	)

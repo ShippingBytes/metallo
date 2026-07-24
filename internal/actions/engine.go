@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gianarb/prospect/internal/bmc"
-	"github.com/gianarb/prospect/internal/store"
+	"github.com/shippingbytes/metallo/internal/bmc"
+	"github.com/shippingbytes/metallo/internal/store"
 )
 
 // Config configures the action Engine. Zero values get sensible defaults in
@@ -44,14 +44,14 @@ type Config struct {
 	// BuildISOScript is the path to ramdisk/build-iso.sh. Shelling out to
 	// the repo's ISO builder is the documented interim until the ramdisk
 	// ships as a signed OCI artifact pulled by agents (docs/02-architecture.md
-	// §4b); the script needs the nix devShell env (PROSPECT_KERNEL etc.).
+	// §4b); the script needs the nix devShell env (METALLO_KERNEL etc.).
 	BuildISOScript string
 	// WorkDir is scratch space for built ISOs and seed tars (default: a
-	// prospect-actions dir under os.TempDir()).
+	// metallo-actions dir under os.TempDir()).
 	WorkDir string
 
 	// ExternalURL is the control-plane base URL as provisioning *guests*
-	// reach it (baked into boot media as prospect.server=...). In the QEMU
+	// reach it (baked into boot media as metallo.server=...). In the QEMU
 	// slirp lab this is http://10.0.2.2:<port>.
 	ExternalURL string
 	// LocalURL is the base URL the *BMC* fetches boot ISOs from (sushy
@@ -65,7 +65,7 @@ type Config struct {
 	// (default 30m).
 	ProvisionTimeout time.Duration
 	// RebootDelaySeconds is baked into provisioning media as
-	// prospect.reboot_delay: the agent's pause between reporting success and
+	// metallo.reboot_delay: the agent's pause between reporting success and
 	// rebooting — the control plane's window to flip boot config on BMCs
 	// that ignore one-shot overrides (the measured sushy quirk,
 	// docs/notes/provisioning-contract.md). Default 5.
@@ -113,7 +113,7 @@ func NewEngine(cfg Config) *Engine {
 		cfg.BMCTimeout = 30 * time.Second
 	}
 	if cfg.WorkDir == "" {
-		cfg.WorkDir = os.TempDir() + "/prospect-actions"
+		cfg.WorkDir = os.TempDir() + "/metallo-actions"
 	}
 	if cfg.LocalURL == "" {
 		cfg.LocalURL = cfg.ExternalURL
@@ -316,7 +316,7 @@ func (e *Engine) buildISO(ctx context.Context, isoPath, token, extraCmdline stri
 		return errors.New("no external URL configured (--external-url): guests could not reach the control plane")
 	}
 	cmd := exec.CommandContext(ctx, e.cfg.BuildISOScript, e.cfg.ExternalURL, isoPath, token)
-	cmd.Env = append(os.Environ(), "PROSPECT_CMDLINE_EXTRA="+extraCmdline)
+	cmd.Env = append(os.Environ(), "METALLO_CMDLINE_EXTRA="+extraCmdline)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("%s failed: %w (output tail: %s)", e.cfg.BuildISOScript, err, tail(string(out), 800))
@@ -327,7 +327,7 @@ func (e *Engine) buildISO(ctx context.Context, isoPath, token, extraCmdline stri
 // bootFromISO is the shared BMC dance for both action types: insert the ISO
 // as virtual media, set a one-shot CD boot override, and power the host on
 // (power-cycling if it is already running) — exactly the sequence
-// `prospectd inspect` drives and provision-e2e.sh proved.
+// `metallod inspect` drives and provision-e2e.sh proved.
 func (e *Engine) bootFromISO(ctx context.Context, conn *bmc.Connection, systemID, isoURL string) error {
 	if err := conn.InsertVirtualMedia(ctx, systemID, isoURL); err != nil {
 		return fmt.Errorf("insert virtual media: %w", err)

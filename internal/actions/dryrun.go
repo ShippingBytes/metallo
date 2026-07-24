@@ -7,8 +7,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/gianarb/prospect/internal/rules"
-	"github.com/gianarb/prospect/internal/store"
+	"github.com/shippingbytes/metallo/internal/rules"
+	"github.com/shippingbytes/metallo/internal/store"
 )
 
 // DryRunStore is the read-only slice of the store a rules dry-run needs.

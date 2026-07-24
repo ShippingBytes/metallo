@@ -14,9 +14,9 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	"github.com/gianarb/prospect/internal/actions"
-	"github.com/gianarb/prospect/internal/api"
-	"github.com/gianarb/prospect/internal/store"
+	"github.com/shippingbytes/metallo/internal/actions"
+	"github.com/shippingbytes/metallo/internal/api"
+	"github.com/shippingbytes/metallo/internal/store"
 )
 
 // profilesPageData is the model for the profiles page.

@@ -3,7 +3,7 @@ package discovery
 import (
 	"encoding/json"
 
-	"github.com/gianarb/prospect/internal/inventory"
+	"github.com/shippingbytes/metallo/internal/inventory"
 )
 
 // ToScanResults converts a discovery Result into the neutral

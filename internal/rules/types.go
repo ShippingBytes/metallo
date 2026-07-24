@@ -3,7 +3,7 @@ package rules
 import (
 	"fmt"
 
-	"github.com/gianarb/prospect/internal/inventory"
+	"github.com/shippingbytes/metallo/internal/inventory"
 )
 
 // Rule is the source form of a PlacementRule (docs/02-architecture.md §2):

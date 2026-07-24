@@ -1,4 +1,4 @@
-// Package ui implements prospectd's server-rendered operator UI: htmx +
+// Package ui implements metallod's server-rendered operator UI: htmx +
 // templ (or stdlib html/template) templates, assets embedded via go:embed,
 // reading only the public REST API — no separate frontend build, no
 // React/Svelte/npm toolchain in the build.

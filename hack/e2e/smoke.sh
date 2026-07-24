@@ -99,8 +99,8 @@ else
   if [ ! -f "${iso}" ]; then
     isodir="${STATE_DIR}/iso-root"
     mkdir -p "${isodir}"
-    echo "prospect e2e dummy iso" > "${isodir}/README.TXT"
-    xorriso -as mkisofs -quiet -o "${iso}" -V PROSPECT_E2E -r "${isodir}" 2>/dev/null
+    echo "metallo e2e dummy iso" > "${isodir}/README.TXT"
+    xorriso -as mkisofs -quiet -o "${iso}" -V METALLO_E2E -r "${isodir}" 2>/dev/null
   fi
   http_port=8099
   ( cd "${STATE_DIR}" && exec python3 -m http.server "${http_port}" --bind 127.0.0.1 \

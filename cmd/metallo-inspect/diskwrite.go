@@ -106,7 +106,7 @@ func readSysFlag(path string) bool {
 // and writes the decompressed bytes straight to devPath while computing their
 // SHA-256. It returns the number of bytes written and the hex digest of the
 // *decompressed* image — which the caller verifies against
-// prospect.image_sha256 (docs/notes/provisioning-contract.md). No temp file: the
+// metallo.image_sha256 (docs/notes/provisioning-contract.md). No temp file: the
 // stream is decompressed and written in one pass.
 func streamImageToDisk(ctx context.Context, url, devPath string, logf func(string, ...any)) (int64, string, error) {
 	logf("image: GET %s", url)

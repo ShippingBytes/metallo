@@ -7,7 +7,7 @@ wave. One HTTP server plays four roles:
     GET  /image.raw.zst      serve the zstd-compressed raw OS image (--image)
     GET  /seed.tar           serve the NoCloud seed tar (--seed)
     POST /provision-status   record each status report as one JSON line
-                             (--status-log); requires X-Prospect-Token, 401
+                             (--status-log); requires X-Metallo-Token, 401
                              otherwise (same policy as manifest_stub.py)
     GET  /marker?...         record the query string (--marker-log): the
                              provisioned OS's cloud-init runcmd phones home
@@ -72,9 +72,9 @@ def make_handler(image_path, seed_path, status_log, marker_log):
             if self.path.rstrip("/") != "/provision-status":
                 self.send_error(404, "unknown path")
                 return
-            token = self.headers.get("X-Prospect-Token", "")
+            token = self.headers.get("X-Metallo-Token", "")
             if not token:
-                sys.stderr.write("[provision-stub] rejected status: no X-Prospect-Token\n")
+                sys.stderr.write("[provision-stub] rejected status: no X-Metallo-Token\n")
                 self.send_error(401, "token required")
                 return
             length = int(self.headers.get("Content-Length", 0))

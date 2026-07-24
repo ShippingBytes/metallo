@@ -18,9 +18,9 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	"github.com/gianarb/prospect/internal/api"
-	"github.com/gianarb/prospect/internal/auth"
-	"github.com/gianarb/prospect/internal/store"
+	"github.com/shippingbytes/metallo/internal/api"
+	"github.com/shippingbytes/metallo/internal/auth"
+	"github.com/shippingbytes/metallo/internal/store"
 )
 
 //go:embed templates/*.tmpl assets/htmx.min.js
@@ -46,14 +46,14 @@ var funcMap = template.FuncMap{
 // partials in a single set, executed by defined name (see
 // docs/notes/htmx-go-patterns.md item 3).
 var templates = template.Must(
-	template.New("prospect").Funcs(funcMap).ParseFS(embedFS, "templates/*.tmpl"),
+	template.New("metallo").Funcs(funcMap).ParseFS(embedFS, "templates/*.tmpl"),
 )
 
 // Handler builds the server-rendered htmx operator UI as an http.Handler,
 // reading hosts/scans through cfg.Store and starting scans through the same
 // api.StartScan code path the JSON API uses (docs/notes/htmx-go-patterns.md
 // item 4: htmx talks to the same logic as the API, no duplicated route
-// bodies). cmd/prospectd passes the returned handler back into
+// bodies). cmd/metallod passes the returned handler back into
 // api.Config.UI, which mounts it at "/".
 func Handler(cfg api.Config) http.Handler {
 	logger := cfg.Logger

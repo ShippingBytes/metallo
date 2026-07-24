@@ -35,7 +35,7 @@ func TestRunHelpExitsZero(t *testing.T) {
 	if code != exitOK {
 		t.Errorf("exit code = %d, want %d", code, exitOK)
 	}
-	if !strings.Contains(stdout.String(), "prospectctl") {
+	if !strings.Contains(stdout.String(), "metalloctl") {
 		t.Errorf("expected usage text on stdout, got:\n%s", stdout.String())
 	}
 }
@@ -81,7 +81,7 @@ func TestRunVersionShowsClientAndServer(t *testing.T) {
 		t.Fatalf("exit code = %d, want %d (stderr: %s)", code, exitOK, stderr.String())
 	}
 	out := stdout.String()
-	if !strings.Contains(out, "prospectctl") || !strings.Contains(out, "v0.1.0-test") {
+	if !strings.Contains(out, "metalloctl") || !strings.Contains(out, "v0.1.0-test") {
 		t.Errorf("expected client+server version in output, got:\n%s", out)
 	}
 }

@@ -13,7 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
-	"github.com/gianarb/prospect/internal/store/storedb"
+	"github.com/shippingbytes/metallo/internal/store/storedb"
 )
 
 // ErrTokenInvalid is returned by ConsumeInspectionToken when the presented

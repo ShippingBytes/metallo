@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Local Postgres for prospectd dev/tests — no Docker, just the postgresql_16
+# Local Postgres for metallod dev/tests — no Docker, just the postgresql_16
 # binaries from the devShell (flake.nix), a throwaway data dir, and a
 # non-default port so it never collides with a system Postgres.
 #
 # Usage:
-#   hack/dev/postgres.sh start   # initdb (if needed) + start, create db `prospect`
+#   hack/dev/postgres.sh start   # initdb (if needed) + start, create db `metallo`
 #   hack/dev/postgres.sh stop    # stop it
 #   hack/dev/postgres.sh status  # pg_ctl status
 #
@@ -21,7 +21,7 @@ SOCKET_DIR="${STATE_DIR}"
 
 PGHOST="127.0.0.1"
 PGPORT="5433"
-PGDATABASE="prospect"
+PGDATABASE="metallo"
 
 log() { printf '>>> %s\n' "$*" >&2; }
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
@@ -62,7 +62,7 @@ do_init() {
   log "initializing PGDATA at ${PGDATA}"
   # No -U: initdb defaults the superuser name to the invoking OS user, which
   # matches pgx/libpq's default of using the OS user when a DSN omits one —
-  # so the plain default DSN (postgres://127.0.0.1:5433/prospect) just works.
+  # so the plain default DSN (postgres://127.0.0.1:5433/metallo) just works.
   initdb -D "${PGDATA}" -A trust --no-sync -E UTF8 >>"${LOGFILE}" 2>&1
 }
 
@@ -75,7 +75,7 @@ do_start() {
     ctl start -w -l "${LOGFILE}" -o "-p ${PGPORT} -c listen_addresses=${PGHOST} -c unix_socket_directories=${SOCKET_DIR}"
   fi
 
-  # Idempotent create of the `prospect` database.
+  # Idempotent create of the `metallo` database.
   if ! psql -h "${PGHOST}" -p "${PGPORT}" -d postgres -tAc \
       "SELECT 1 FROM pg_database WHERE datname = '${PGDATABASE}'" | grep -q 1; then
     log "creating database ${PGDATABASE}"

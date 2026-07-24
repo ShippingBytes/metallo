@@ -7,10 +7,10 @@ import (
 	"time"
 )
 
-// runRules dispatches `prospectctl rules <subcommand>`.
+// runRules dispatches `metalloctl rules <subcommand>`.
 func runRules(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
-		fprintf(stderr, "Usage: prospectctl rules <list|create|dry-run> [args]\n")
+		fprintf(stderr, "Usage: metalloctl rules <list|create|dry-run> [args]\n")
 		return newUsageError("rules: subcommand required (list|create|dry-run)")
 	}
 	switch args[0] {
@@ -28,10 +28,10 @@ func runRules(args []string, stdout, stderr io.Writer) error {
 func runRulesList(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("rules list", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	server := fs.String("server", envOr("PROSPECT_SERVER", defaultServer), "prospectd server URL (env PROSPECT_SERVER)")
+	server := fs.String("server", envOr("METALLO_SERVER", defaultServer), "metallod server URL (env METALLO_SERVER)")
 	asJSON := fs.Bool("json", false, "emit full rule records as JSON")
 	fs.Usage = func() {
-		fprintf(stderr, "Usage: prospectctl rules list [--server URL] [--json]\n\n")
+		fprintf(stderr, "Usage: metalloctl rules list [--server URL] [--json]\n\n")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -75,14 +75,14 @@ func writeRulesTable(w io.Writer, rules []Rule) {
 func runRulesCreate(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("rules create", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	server := fs.String("server", envOr("PROSPECT_SERVER", defaultServer), "prospectd server URL (env PROSPECT_SERVER)")
+	server := fs.String("server", envOr("METALLO_SERVER", defaultServer), "metallod server URL (env METALLO_SERVER)")
 	asJSON := fs.Bool("json", false, "emit the created rule as JSON")
 	name := fs.String("name", "", "rule name (required)")
 	priority := fs.Int("priority", 0, "integer priority (higher wins)")
 	selector := fs.String("selector", "", "CEL selector over facts+labels (required)")
 	profileID := fs.String("profile-id", "", "target profile UUID (required)")
 	fs.Usage = func() {
-		fprintf(stderr, "Usage: prospectctl rules create --name NAME --selector CEL --profile-id UUID [--priority N] [--server URL] [--json]\n\n")
+		fprintf(stderr, "Usage: metalloctl rules create --name NAME --selector CEL --profile-id UUID [--priority N] [--server URL] [--json]\n\n")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -122,10 +122,10 @@ func runRulesCreate(args []string, stdout, stderr io.Writer) error {
 func runRulesDryRun(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("rules dry-run", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	server := fs.String("server", envOr("PROSPECT_SERVER", defaultServer), "prospectd server URL (env PROSPECT_SERVER)")
+	server := fs.String("server", envOr("METALLO_SERVER", defaultServer), "metallod server URL (env METALLO_SERVER)")
 	asJSON := fs.Bool("json", false, "emit the full dry-run result as JSON")
 	fs.Usage = func() {
-		fprintf(stderr, "Usage: prospectctl rules dry-run [--server URL] [--json]\n\n")
+		fprintf(stderr, "Usage: metalloctl rules dry-run [--server URL] [--json]\n\n")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {

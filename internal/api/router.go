@@ -7,15 +7,15 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
-	"github.com/gianarb/prospect/internal/auth"
-	"github.com/gianarb/prospect/internal/observability"
+	"github.com/shippingbytes/metallo/internal/auth"
+	"github.com/shippingbytes/metallo/internal/observability"
 )
 
 // Config carries the values route handlers need at registration time.
 // It is intentionally small today; it grows as the API surface does
 // (store handles, RBAC middleware, etc. per docs/02-architecture.md §6).
 type Config struct {
-	// Mode is the running prospectd mode: "server", "agent", or "all".
+	// Mode is the running metallod mode: "server", "agent", or "all".
 	Mode string
 	// Version is the build version string reported by GET /healthz and
 	// GET /version (see internal/version).
@@ -42,7 +42,7 @@ type Config struct {
 	// middleware (docs/02-architecture.md §6) over the API and UI, mounts the
 	// OIDC login/callback/logout endpoints, and gates POST
 	// /api/v1/inspections on an inspection token. Left nil (tests), the API
-	// is served open — cmd/prospectd always sets it (auth on by default).
+	// is served open — cmd/metallod always sets it (auth on by default).
 	Auth *auth.Authenticator
 	// BootAssets, when non-nil, is the action engine's per-action boot-asset
 	// handler (internal/actions.Engine.BootAssetsHandler), mounted at /boot/
@@ -56,7 +56,7 @@ type Config struct {
 	Metrics *observability.AppMetrics
 }
 
-// Router builds the top-level chi.Router for prospectd. cmd/prospectd
+// Router builds the top-level chi.Router for metallod. cmd/metallod
 // mounts this directly on the HTTP server; all route registration for the
 // binary lives in this package (see doc.go).
 func Router(cfg Config) http.Handler {

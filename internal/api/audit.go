@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/gianarb/prospect/internal/store"
+	"github.com/shippingbytes/metallo/internal/store"
 )
 
 // defaultAuditLimit / maxAuditLimit bound GET /api/v1/audit's page size.
@@ -15,7 +15,7 @@ const (
 
 // listAuditHandler handles GET /api/v1/audit: the append-only audit log,
 // newest first, capped by ?limit (default 100, max 1000). Admin-only —
-// enforced by the RBAC chokepoint (cmd/prospectd registers "/api/v1/audit" in
+// enforced by the RBAC chokepoint (cmd/metallod registers "/api/v1/audit" in
 // Auth.AdminPaths), not by a check here, so the single-chokepoint rule holds.
 func listAuditHandler(cfg Config) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

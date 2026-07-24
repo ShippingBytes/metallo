@@ -1,4 +1,4 @@
-# Prospect
+# Metallo
 
 *Working codename — rename pending (docs/03-roadmap.md).*
 

@@ -4,10 +4,10 @@ import "testing"
 
 func TestRoleMapperResolve(t *testing.T) {
 	m := RoleMapper{
-		AdminGroup:   "prospect-admins",
-		ViewerGroup:  "prospect-viewers",
-		AdminEmails:  []string{"root@prospect.lab"},
-		ViewerEmails: []string{"ro@prospect.lab"},
+		AdminGroup:   "metallo-admins",
+		ViewerGroup:  "metallo-viewers",
+		AdminEmails:  []string{"root@metallo.lab"},
+		ViewerEmails: []string{"ro@metallo.lab"},
 	}
 
 	cases := []struct {
@@ -16,13 +16,13 @@ func TestRoleMapperResolve(t *testing.T) {
 		groups []string
 		want   Role
 	}{
-		{"admin by group", "a@x", []string{"prospect-admins"}, RoleAdmin},
-		{"viewer by group", "v@x", []string{"prospect-viewers"}, RoleViewer},
-		{"admin by email", "root@prospect.lab", nil, RoleAdmin},
-		{"viewer by email", "ro@prospect.lab", nil, RoleViewer},
-		{"admin email case-insensitive", "ROOT@Prospect.Lab", nil, RoleAdmin},
-		{"admin wins over viewer (both groups)", "x@x", []string{"prospect-viewers", "prospect-admins"}, RoleAdmin},
-		{"admin email beats viewer group", "root@prospect.lab", []string{"prospect-viewers"}, RoleAdmin},
+		{"admin by group", "a@x", []string{"metallo-admins"}, RoleAdmin},
+		{"viewer by group", "v@x", []string{"metallo-viewers"}, RoleViewer},
+		{"admin by email", "root@metallo.lab", nil, RoleAdmin},
+		{"viewer by email", "ro@metallo.lab", nil, RoleViewer},
+		{"admin email case-insensitive", "ROOT@Metallo.Lab", nil, RoleAdmin},
+		{"admin wins over viewer (both groups)", "x@x", []string{"metallo-viewers", "metallo-admins"}, RoleAdmin},
+		{"admin email beats viewer group", "root@metallo.lab", []string{"metallo-viewers"}, RoleAdmin},
 		{"no match", "nobody@x", []string{"other"}, RoleNone},
 		{"empty everything", "", nil, RoleNone},
 	}

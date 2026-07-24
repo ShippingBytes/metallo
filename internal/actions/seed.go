@@ -8,7 +8,7 @@ import (
 	"text/template"
 	"time"
 
-	"github.com/gianarb/prospect/internal/store"
+	"github.com/shippingbytes/metallo/internal/store"
 )
 
 // SeedHost is the template context exposed to a profile's seed_user_data
@@ -82,7 +82,7 @@ func RenderSeedUserData(tmpl string, h store.Host) (string, error) {
 // derived from the host id so cloud-init treats a reprovision as a fresh
 // instance boot per profile write.
 func PackageSeedTar(userData string, h store.Host) ([]byte, error) {
-	metaData := fmt.Sprintf("instance-id: prospect-%s\n", h.ID)
+	metaData := fmt.Sprintf("instance-id: metallo-%s\n", h.ID)
 
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)

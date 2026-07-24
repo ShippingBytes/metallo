@@ -12,10 +12,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/gianarb/prospect/internal/bmc"
+	"github.com/shippingbytes/metallo/internal/bmc"
 )
 
-// runInspect implements `prospectd inspect` — the CLI trigger for an in-band
+// runInspect implements `metallod inspect` — the CLI trigger for an in-band
 // inspection (docs/02-architecture.md §3 Stage 2). It drives one host's BMC:
 // insert the ramdisk ISO as virtual media, set a one-shot CD boot override,
 // and power the host on (power-cycle if already running). With --wait it then
@@ -32,17 +32,17 @@ func runInspect(args []string, stdout, stderr io.Writer) error {
 
 	endpoint := fs.String("endpoint", "127.0.0.1:8000", "BMC endpoint host[:port] (Redfish)")
 	scheme := fs.String("scheme", "http", "BMC URL scheme: http|https (real BMCs use https)")
-	cred := fs.String("cred", "admin:prospect0", "BMC credential user:pass")
+	cred := fs.String("cred", "admin:metallo0", "BMC credential user:pass")
 	system := fs.String("system", "", "target System Redfish Id or SMBIOS UUID (required)")
 	isoURL := fs.String("iso-url", "", "ramdisk ISO URL the BMC will fetch (required)")
-	token := fs.String("token", "", "inspection token baked into the ISO (for the operator's record; the ramdisk reads it from its own cmdline and sends X-Prospect-Token)")
+	token := fs.String("token", "", "inspection token baked into the ISO (for the operator's record; the ramdisk reads it from its own cmdline and sends X-Metallo-Token)")
 	insecure := fs.Bool("insecure", false, "skip TLS verification (BMCs ship self-signed certs)")
 	wait := fs.Bool("wait", false, "poll power state until the guest powers itself off")
 	timeout := fs.Duration("timeout", 10*time.Minute, "overall --wait timeout")
 	connTimeout := fs.Duration("connect-timeout", 30*time.Second, "per-Redfish-call timeout")
 
 	fs.Usage = func() {
-		fprintf(stderr, "Usage: prospectd inspect --system <id|uuid> --iso-url <url> [--endpoint host:port] [--cred user:pass] [--wait]\n\n")
+		fprintf(stderr, "Usage: metallod inspect --system <id|uuid> --iso-url <url> [--endpoint host:port] [--cred user:pass] [--wait]\n\n")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {

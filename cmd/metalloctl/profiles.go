@@ -8,10 +8,10 @@ import (
 	"time"
 )
 
-// runProfiles dispatches `prospectctl profiles <subcommand>`.
+// runProfiles dispatches `metalloctl profiles <subcommand>`.
 func runProfiles(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
-		fprintf(stderr, "Usage: prospectctl profiles <list|create> [args]\n")
+		fprintf(stderr, "Usage: metalloctl profiles <list|create> [args]\n")
 		return newUsageError("profiles: subcommand required (list|create)")
 	}
 	switch args[0] {
@@ -27,10 +27,10 @@ func runProfiles(args []string, stdout, stderr io.Writer) error {
 func runProfilesList(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("profiles list", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	server := fs.String("server", envOr("PROSPECT_SERVER", defaultServer), "prospectd server URL (env PROSPECT_SERVER)")
+	server := fs.String("server", envOr("METALLO_SERVER", defaultServer), "metallod server URL (env METALLO_SERVER)")
 	asJSON := fs.Bool("json", false, "emit full profile records as JSON")
 	fs.Usage = func() {
-		fprintf(stderr, "Usage: prospectctl profiles list [--server URL] [--json]\n\n")
+		fprintf(stderr, "Usage: metalloctl profiles list [--server URL] [--json]\n\n")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -74,7 +74,7 @@ func writeProfilesTable(w io.Writer, profiles []Profile) {
 func runProfilesCreate(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("profiles create", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	server := fs.String("server", envOr("PROSPECT_SERVER", defaultServer), "prospectd server URL (env PROSPECT_SERVER)")
+	server := fs.String("server", envOr("METALLO_SERVER", defaultServer), "metallod server URL (env METALLO_SERVER)")
 	asJSON := fs.Bool("json", false, "emit the created profile as JSON")
 	name := fs.String("name", "", "profile name (required)")
 	imageURL := fs.String("image-url", "", "image URL (required)")
@@ -83,7 +83,7 @@ func runProfilesCreate(args []string, stdout, stderr io.Writer) error {
 	seedUserData := fs.String("seed-user-data", "", "cloud-init user-data Go template (inline)")
 	seedUserDataFile := fs.String("seed-user-data-file", "", "path to a file whose contents become --seed-user-data")
 	fs.Usage = func() {
-		fprintf(stderr, "Usage: prospectctl profiles create --name NAME --image-url URL --image-sha256 HEX [--description TEXT] [--seed-user-data TMPL | --seed-user-data-file PATH] [--server URL] [--json]\n\n")
+		fprintf(stderr, "Usage: metalloctl profiles create --name NAME --image-url URL --image-sha256 HEX [--description TEXT] [--seed-user-data TMPL | --seed-user-data-file PATH] [--server URL] [--json]\n\n")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {

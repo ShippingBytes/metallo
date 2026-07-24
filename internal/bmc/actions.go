@@ -102,7 +102,7 @@ func (c *Connection) reset(ctx context.Context, systemID string, rt schemas.Rese
 // the override is one-shot (Redfish resets it to Disabled after the next boot,
 // per spec); otherwise it is Continuous.
 //
-// BootSourceOverrideMode is deliberately NOT sent. Prospect targets UEFI
+// BootSourceOverrideMode is deliberately NOT sent. Metallo targets UEFI
 // machines whose mode already is UEFI, and PATCHing Mode is destructive on
 // sushy-tools' libvirt backend: set_boot_mode deletes the domain's
 // <loader>/<nvram> elements and rebuilds them with emulator defaults, wiping
@@ -204,7 +204,7 @@ func looksLikeCD(id, name string) bool {
 
 // InsertVirtualMedia inserts an ISO (by URL, fetched by the BMC/emulator) into
 // the System's CD virtual media slot, write-protected. isoURL must be
-// reachable by the BMC, not by Prospect — on the sushy lab that is a URL
+// reachable by the BMC, not by Metallo — on the sushy lab that is a URL
 // libvirt/qemu can pull (see hack/e2e/inspect-e2e.sh).
 func (c *Connection) InsertVirtualMedia(ctx context.Context, systemID, isoURL string) error {
 	if err := ctx.Err(); err != nil {

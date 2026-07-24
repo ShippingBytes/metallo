@@ -12,7 +12,7 @@
 #   build-image.sh          minimal UEFI-bootable raw OS image, zstd + sha256
 #   http.server             serves that image where guests reach it (10.0.2.2)
 #   postgres.sh start       throwaway Postgres, reset to a clean db
-#   prospectd --mode=all    real server: reconciler (short interval) + action
+#   metallod --mode=all    real server: reconciler (short interval) + action
 #                           engine (2 workers), auth DISABLED (lab), external
 #                           /local URLs pointed at itself so guests + BMCs reach
 #                           the boot assets and report endpoints it serves
@@ -43,17 +43,17 @@ RAMDISK_DIR="$(cd "${E2E_DIR}/../../ramdisk" && pwd)"
 REPO_ROOT="$(cd "${E2E_DIR}/../.." && pwd)"
 
 NODES=2
-GUEST_MEM_KIB="${PROSPECT_FLEET_MEM_KIB:-1048576}"          # 1 GiB per node
-RECONCILE_INTERVAL="${PROSPECT_FLEET_RECONCILE:-8s}"
-INSPECT_TIMEOUT="${PROSPECT_FLEET_INSPECT_TIMEOUT:-720}"    # s: scan -> both inspected
-PROVISION_TIMEOUT="${PROSPECT_FLEET_PROVISION_TIMEOUT:-1200}" # s: rule -> both provisioned
-SCAN_TIMEOUT="${PROSPECT_FLEET_SCAN_TIMEOUT:-60}"           # s: scan completes
+GUEST_MEM_KIB="${METALLO_FLEET_MEM_KIB:-1048576}"          # 1 GiB per node
+RECONCILE_INTERVAL="${METALLO_FLEET_RECONCILE:-8s}"
+INSPECT_TIMEOUT="${METALLO_FLEET_INSPECT_TIMEOUT:-720}"    # s: scan -> both inspected
+PROVISION_TIMEOUT="${METALLO_FLEET_PROVISION_TIMEOUT:-1200}" # s: rule -> both provisioned
+SCAN_TIMEOUT="${METALLO_FLEET_SCAN_TIMEOUT:-60}"           # s: scan completes
 
 PGPORT=5433
-PGDATABASE=prospect
+PGDATABASE=metallo
 DB_URL="postgres://127.0.0.1:${PGPORT}/${PGDATABASE}?sslmode=disable"
 
-PROSPECTD_DIR=""; PROSPECTD_PID=""; PROSPECTD_LOG=""; BASE=""
+METALLOD_DIR=""; METALLOD_PID=""; METALLOD_LOG=""; BASE=""
 IMGHTTP_PID=""
 
 PASS=0; FAIL=0; RESULTS=()
@@ -66,9 +66,9 @@ record() { # record <PASS|FAIL> <name> [detail]
 
 cleanup() {
   set +e
-  if [ -n "${PROSPECTD_PID}" ] && kill -0 "${PROSPECTD_PID}" 2>/dev/null; then
-    kill "${PROSPECTD_PID}" 2>/dev/null; wait "${PROSPECTD_PID}" 2>/dev/null
-    log "stopped prospectd (pid ${PROSPECTD_PID})"
+  if [ -n "${METALLOD_PID}" ] && kill -0 "${METALLOD_PID}" 2>/dev/null; then
+    kill "${METALLOD_PID}" 2>/dev/null; wait "${METALLOD_PID}" 2>/dev/null
+    log "stopped metallod (pid ${METALLOD_PID})"
   fi
   [ -n "${IMGHTTP_PID}" ] && kill "${IMGHTTP_PID}" 2>/dev/null
   "${DEV_DIR}/postgres.sh" stop >/dev/null 2>&1 && log "stopped postgres"
@@ -86,9 +86,9 @@ api() { curl -sS "$@"; } # auth disabled: no bearer needed
 # --- 0. lab: two nodes, each redefined for a ramdisk boot --------------------
 log "bringing up virtual rack (${NODES} nodes)"
 "${E2E_DIR}/up.sh" "${NODES}" >/dev/null 2>&1 || die "lab up failed (run hack/e2e/up.sh ${NODES} to see why)"
-PROSPECTD_DIR="${STATE_DIR}/prospectd"
-PROSPECTD_LOG="${PROSPECTD_DIR}/prospectd.log"
-mkdir -p "${PROSPECTD_DIR}"
+METALLOD_DIR="${STATE_DIR}/metallod"
+METALLOD_LOG="${METALLOD_DIR}/metallod.log"
+mkdir -p "${METALLOD_DIR}"
 
 redefine_node() { # redefine_node <name>
   local node="$1" console="${STATE_DIR}/console-$1.log"
@@ -134,18 +134,18 @@ log "building UEFI test image (ramdisk/build-image.sh)"
 mkdir -p "${STATE_DIR}/log"
 "${RAMDISK_DIR}/build-image.sh" "${STATE_DIR}/image" >> "${STATE_DIR}/log/build-image.log" 2>&1 \
   || die "build-image.sh failed (see ${STATE_DIR}/log/build-image.log)"
-IMAGE_SHA="$(cat "${STATE_DIR}/image/prospect-testimg.sha256")"
+IMAGE_SHA="$(cat "${STATE_DIR}/image/metallo-testimg.sha256")"
 IMG_PORT="$(free_port)"
 ( cd "${STATE_DIR}/image" && exec python3 -m http.server "${IMG_PORT}" --bind 127.0.0.1 \
     >> "${STATE_DIR}/log/image-http.log" 2>&1 ) &
 IMGHTTP_PID=$!
-IMAGE_URL="http://10.0.2.2:${IMG_PORT}/prospect-testimg.raw.zst"   # 10.0.2.2 = host as the guest sees it
+IMAGE_URL="http://10.0.2.2:${IMG_PORT}/metallo-testimg.raw.zst"   # 10.0.2.2 = host as the guest sees it
 for _ in $(seq 1 20); do
-  curl -sf -o /dev/null "http://127.0.0.1:${IMG_PORT}/prospect-testimg.raw.zst" && break; sleep 0.25
+  curl -sf -o /dev/null "http://127.0.0.1:${IMG_PORT}/metallo-testimg.raw.zst" && break; sleep 0.25
 done
 log "serving OS image at ${IMAGE_URL} (uncompressed sha256=${IMAGE_SHA})"
 
-# --- postgres (clean) + prospectd (reconciler + engine) ----------------------
+# --- postgres (clean) + metallod (reconciler + engine) ----------------------
 log "starting postgres"
 "${DEV_DIR}/postgres.sh" start >/dev/null 2>&1 || die "postgres start failed"
 log "resetting database ${PGDATABASE}"
@@ -153,18 +153,18 @@ psql -h 127.0.0.1 -p "${PGPORT}" -d postgres -v ON_ERROR_STOP=1 \
   -c "DROP DATABASE IF EXISTS ${PGDATABASE} WITH (FORCE);" >/dev/null || die "dropping db failed"
 createdb -h 127.0.0.1 -p "${PGPORT}" "${PGDATABASE}" || die "creating db failed"
 
-log "building prospectd"
-( cd "${REPO_ROOT}" && GOTOOLCHAIN=local go build -o "${PROSPECTD_DIR}/prospectd" ./cmd/prospectd ) \
-  || die "prospectd build failed"
+log "building metallod"
+( cd "${REPO_ROOT}" && GOTOOLCHAIN=local go build -o "${METALLOD_DIR}/metallod" ./cmd/metallod ) \
+  || die "metallod build failed"
 
 PORT="$(free_port)"
 BASE="http://127.0.0.1:${PORT}"
 # external-url: what provisioning/inspection GUESTS use (boot assets + report
-# endpoints prospectd serves). local-url: what the BMC (sushy, a host process)
-# fetches ISOs from. Both point at prospectd's own listener.
-log "starting prospectd on ${BASE} (--mode=all, auth DISABLED, reconciler+engine on)"
-PROSPECT_DB_URL="${DB_URL}" \
-  "${PROSPECTD_DIR}/prospectd" \
+# endpoints metallod serves). local-url: what the BMC (sushy, a host process)
+# fetches ISOs from. Both point at metallod's own listener.
+log "starting metallod on ${BASE} (--mode=all, auth DISABLED, reconciler+engine on)"
+METALLO_DB_URL="${DB_URL}" \
+  "${METALLOD_DIR}/metallod" \
   --mode=all --listen "127.0.0.1:${PORT}" --log-level info --auth=disabled \
   --reconcile-interval "${RECONCILE_INTERVAL}" --action-workers 2 \
   --bmc-user "${BMC_USER}" --bmc-pass "${BMC_PASS}" \
@@ -172,15 +172,15 @@ PROSPECT_DB_URL="${DB_URL}" \
   --ramdisk-build-script "${RAMDISK_DIR}/build-iso.sh" \
   --action-work-dir "${STATE_DIR}/actions" \
   --inspect-timeout 12m --provision-timeout 15m \
-  >"${PROSPECTD_LOG}" 2>&1 &
-PROSPECTD_PID=$!
+  >"${METALLOD_LOG}" 2>&1 &
+METALLOD_PID=$!
 for _ in $(seq 1 60); do
   curl -sf -o /dev/null "${BASE}/healthz" 2>/dev/null && break
-  kill -0 "${PROSPECTD_PID}" 2>/dev/null || die "prospectd exited early (see ${PROSPECTD_LOG})"
+  kill -0 "${METALLOD_PID}" 2>/dev/null || die "metallod exited early (see ${METALLOD_LOG})"
   sleep 0.25
 done
-curl -sf -o /dev/null "${BASE}/healthz" 2>/dev/null || die "prospectd not answering (see ${PROSPECTD_LOG})"
-log "prospectd healthy (pid ${PROSPECTD_PID})"
+curl -sf -o /dev/null "${BASE}/healthz" 2>/dev/null || die "metallod not answering (see ${METALLOD_LOG})"
+log "metallod healthy (pid ${METALLOD_PID})"
 
 # --- helpers -----------------------------------------------------------------
 host_ids()    { api "${BASE}/api/v1/hosts" | jq -r '.[].id'; }
@@ -265,7 +265,7 @@ fi
 log "creating profile + placement rule (selector: ${SELECTOR})"
 PROFILE_ID="$(api -X POST "${BASE}/api/v1/profiles" -H 'Content-Type: application/json' -d "$(jq -n \
   --arg url "${IMAGE_URL}" --arg sha "${IMAGE_SHA}" \
-  '{name:"fleet-os", image_url:$url, image_sha256:$sha, seed_user_data:"#cloud-config\nhostname: prospect-fleet\n", description:"fleet-e2e money demo"}')" \
+  '{name:"fleet-os", image_url:$url, image_sha256:$sha, seed_user_data:"#cloud-config\nhostname: metallo-fleet\n", description:"fleet-e2e money demo"}')" \
   | jq -r '.id')"
 [ -n "${PROFILE_ID}" ] && [ "${PROFILE_ID}" != null ] || die "profile create failed: $(api "${BASE}/api/v1/profiles")"
 RULE_ID="$(api -X POST "${BASE}/api/v1/rules" -H 'Content-Type: application/json' -d "$(jq -n \
@@ -290,7 +290,7 @@ if poll "${PROVISION_TIMEOUT}" "both hosts provisioned" all_provisioned; then
 else
   prov="$(count_hosts_where '.state == "provisioned"')"
   failed="$(count_hosts_where '.state == "failed"')"
-  record FAIL "Fleet provisioned by the reconciler" "provisioned=${prov} failed=${failed} of ${NODES} (see ${PROSPECTD_LOG})"
+  record FAIL "Fleet provisioned by the reconciler" "provisioned=${prov} failed=${failed} of ${NODES} (see ${METALLOD_LOG})"
 fi
 
 prov_ok=0
@@ -334,8 +334,8 @@ echo "  ${PASS} passed, ${FAIL} failed"
 if [ "${FAIL}" -ne 0 ]; then
   echo "  --- host states ---"
   api "${BASE}/api/v1/hosts" | jq -c '.[] | {id: .id[0:8], state, vendor: .labels.vendor, desired: .desired_profile_id, provisioned: .provisioned_profile_id}' 2>/dev/null | sed 's/^/  /'
-  echo "  --- prospectd log (tail) ---"
-  tail -n 40 "${PROSPECTD_LOG}" 2>/dev/null | sed 's/^/  /'
+  echo "  --- metallod log (tail) ---"
+  tail -n 40 "${METALLOD_LOG}" 2>/dev/null | sed 's/^/  /'
   echo "  RESULT: FAIL"
   exit 1
 fi

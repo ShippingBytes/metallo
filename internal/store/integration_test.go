@@ -11,12 +11,12 @@ import (
 // TestIntegrationStoreLifecycle exercises New (which applies migrations),
 // UpsertHost, ListHosts, GetHost, CreateScan, FinishScan, GetScan, and
 // ListScans against a real Postgres instance. It SKIPs unless
-// PROSPECT_TEST_DB_URL is set — see hack/dev/test-db.sh, which starts a
+// METALLO_TEST_DB_URL is set — see hack/dev/test-db.sh, which starts a
 // local Postgres, sets that env var, and runs `go test -run Integration`.
 func TestIntegrationStoreLifecycle(t *testing.T) {
-	dsn := os.Getenv("PROSPECT_TEST_DB_URL")
+	dsn := os.Getenv("METALLO_TEST_DB_URL")
 	if dsn == "" {
-		t.Skip("PROSPECT_TEST_DB_URL not set; skipping store integration test (see hack/dev/test-db.sh)")
+		t.Skip("METALLO_TEST_DB_URL not set; skipping store integration test (see hack/dev/test-db.sh)")
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -315,11 +315,11 @@ func badUUID() (u [16]byte) { return } // zero UUID; valid shape, unlikely to ex
 
 // TestIntegrationInspectionTokenLifecycle exercises the single-use / expiry /
 // constant-time-accept path of inspection tokens against a real Postgres. It
-// SKIPs unless PROSPECT_TEST_DB_URL is set (see hack/dev/test-db.sh).
+// SKIPs unless METALLO_TEST_DB_URL is set (see hack/dev/test-db.sh).
 func TestIntegrationInspectionTokenLifecycle(t *testing.T) {
-	dsn := os.Getenv("PROSPECT_TEST_DB_URL")
+	dsn := os.Getenv("METALLO_TEST_DB_URL")
 	if dsn == "" {
-		t.Skip("PROSPECT_TEST_DB_URL not set; skipping inspection-token integration test")
+		t.Skip("METALLO_TEST_DB_URL not set; skipping inspection-token integration test")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -333,11 +333,11 @@ func TestIntegrationInspectionTokenLifecycle(t *testing.T) {
 	// Mint a token; the plaintext is chosen by the caller and only its hash is
 	// stored. A fresh, unexpired token consumes exactly once.
 	plaintext := "unit-token-" + time.Now().Format("150405.000000000")
-	tok, err := st.CreateInspectionToken(ctx, plaintext, "admin@prospect.lab", time.Hour)
+	tok, err := st.CreateInspectionToken(ctx, plaintext, "admin@metallo.lab", time.Hour)
 	if err != nil {
 		t.Fatalf("CreateInspectionToken: %v", err)
 	}
-	if tok.CreatedBy != "admin@prospect.lab" || tok.UsedAt != nil {
+	if tok.CreatedBy != "admin@metallo.lab" || tok.UsedAt != nil {
 		t.Fatalf("new token = %+v, want created_by set and used_at nil", tok)
 	}
 
@@ -361,7 +361,7 @@ func TestIntegrationInspectionTokenLifecycle(t *testing.T) {
 
 	// Expired token: minted with a negative TTL, cannot be consumed.
 	expiredPlain := "expired-token-" + time.Now().Format("150405.000000000")
-	if _, err := st.CreateInspectionToken(ctx, expiredPlain, "admin@prospect.lab", -time.Minute); err != nil {
+	if _, err := st.CreateInspectionToken(ctx, expiredPlain, "admin@metallo.lab", -time.Minute); err != nil {
 		t.Fatalf("CreateInspectionToken (expired): %v", err)
 	}
 	if _, err := st.ConsumeInspectionToken(ctx, expiredPlain); err != ErrTokenInvalid {
@@ -370,11 +370,11 @@ func TestIntegrationInspectionTokenLifecycle(t *testing.T) {
 }
 
 // TestIntegrationAuditLog exercises the append-only audit writes and the
-// newest-first, limited read. SKIPs unless PROSPECT_TEST_DB_URL is set.
+// newest-first, limited read. SKIPs unless METALLO_TEST_DB_URL is set.
 func TestIntegrationAuditLog(t *testing.T) {
-	dsn := os.Getenv("PROSPECT_TEST_DB_URL")
+	dsn := os.Getenv("METALLO_TEST_DB_URL")
 	if dsn == "" {
-		t.Skip("PROSPECT_TEST_DB_URL not set; skipping audit integration test")
+		t.Skip("METALLO_TEST_DB_URL not set; skipping audit integration test")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -387,7 +387,7 @@ func TestIntegrationAuditLog(t *testing.T) {
 
 	for i, path := range []string{"/api/v1/scans", "/api/v1/inspection-tokens"} {
 		if _, err := st.InsertAuditEntry(ctx, InsertAuditEntryParams{
-			Principal: "admin@prospect.lab",
+			Principal: "admin@metallo.lab",
 			Role:      "admin",
 			Method:    "POST",
 			Path:      path,

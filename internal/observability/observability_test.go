@@ -18,7 +18,7 @@ func TestSetupOffline(t *testing.T) {
 
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 
-	p, err := Setup(ctx, Config{ServiceName: "prospectd-test", Version: "v0.0.0-test"})
+	p, err := Setup(ctx, Config{ServiceName: "metallod-test", Version: "v0.0.0-test"})
 	if err != nil {
 		t.Fatalf("Setup returned error: %v", err)
 	}
@@ -62,7 +62,7 @@ func TestMetricsHandlerServesPrometheusText(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	p, err := Setup(ctx, Config{ServiceName: "prospectd-test"})
+	p, err := Setup(ctx, Config{ServiceName: "metallod-test"})
 	if err != nil {
 		t.Fatalf("Setup returned error: %v", err)
 	}
@@ -90,10 +90,10 @@ func TestMetricsHandlerServesPrometheusText(t *testing.T) {
 
 	body := rec.Body.String()
 	for _, want := range []string{
-		"prospect_scans_started_total",
-		"prospect_scans_completed_total",
-		"prospect_scan_duration_seconds",
-		"prospect_hosts_by_state",
+		"metallo_scans_started_total",
+		"metallo_scans_completed_total",
+		"metallo_scan_duration_seconds",
+		"metallo_hosts_by_state",
 		`state="discovered"`,
 	} {
 		if !strings.Contains(body, want) {
@@ -152,7 +152,7 @@ func TestShutdownClean(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	p, err := Setup(ctx, Config{ServiceName: "prospectd-test"})
+	p, err := Setup(ctx, Config{ServiceName: "metallod-test"})
 	if err != nil {
 		t.Fatalf("Setup returned error: %v", err)
 	}

@@ -7,10 +7,10 @@ import (
 	"time"
 )
 
-// runActions dispatches `prospectctl actions <subcommand>`.
+// runActions dispatches `metalloctl actions <subcommand>`.
 func runActions(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
-		fprintf(stderr, "Usage: prospectctl actions <list|get> [args]\n")
+		fprintf(stderr, "Usage: metalloctl actions <list|get> [args]\n")
 		return newUsageError("actions: subcommand required (list|get)")
 	}
 	switch args[0] {
@@ -26,12 +26,12 @@ func runActions(args []string, stdout, stderr io.Writer) error {
 func runActionsList(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("actions list", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	server := fs.String("server", envOr("PROSPECT_SERVER", defaultServer), "prospectd server URL (env PROSPECT_SERVER)")
+	server := fs.String("server", envOr("METALLO_SERVER", defaultServer), "metallod server URL (env METALLO_SERVER)")
 	asJSON := fs.Bool("json", false, "emit full action records as JSON")
 	limit := fs.Int("limit", 100, "cap on the number of actions returned (newest first); 0 or negative leaves the server default")
 	host := fs.String("host", "", "restrict to one host's actions (uses GET /api/v1/hosts/{id}/actions)")
 	fs.Usage = func() {
-		fprintf(stderr, "Usage: prospectctl actions list [--host ID] [--limit N] [--server URL] [--json]\n\n")
+		fprintf(stderr, "Usage: metalloctl actions list [--host ID] [--limit N] [--server URL] [--json]\n\n")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -86,10 +86,10 @@ func writeActionsTable(w io.Writer, actions []Action) {
 func runActionsGet(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("actions get", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	server := fs.String("server", envOr("PROSPECT_SERVER", defaultServer), "prospectd server URL (env PROSPECT_SERVER)")
+	server := fs.String("server", envOr("METALLO_SERVER", defaultServer), "metallod server URL (env METALLO_SERVER)")
 	asJSON := fs.Bool("json", false, "emit the full action record as JSON")
 	fs.Usage = func() {
-		fprintf(stderr, "Usage: prospectctl actions get <id> [--server URL] [--json]\n\n")
+		fprintf(stderr, "Usage: metalloctl actions get <id> [--server URL] [--json]\n\n")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {

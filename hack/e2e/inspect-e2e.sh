@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # inspect-e2e.sh — end-to-end proof of the Phase 2 inspection loop against the
-# virtual rack, and the concrete measurement of Prospect's riskiest assumption:
+# virtual rack, and the concrete measurement of Metallo's riskiest assumption:
 # does Redfish virtual-media boot actually work? (docs/02 §10 #1).
 #
 #   up.sh 1                       one UEFI/OVMF node + sushy Redfish BMC
@@ -11,11 +11,11 @@
 #   manifest_stub.py              stand-in for POST /api/v1/inspections
 #                                 (the real receiver is a concurrent agent's;
 #                                 this test stands alone without it)
-#   build-iso.sh                  bake prospect.server=http://10.0.2.2:PORT
+#   build-iso.sh                  bake metallo.server=http://10.0.2.2:PORT
 #                                 (slirp: the host as seen from the guest) into
 #                                 a UEFI-bootable inspection ISO
 #   http.server                   serve the ISO so sushy can fetch+insert it
-#   prospectd inspect --wait      insert vmedia, one-shot CD boot, power on,
+#   metallod inspect --wait      insert vmedia, one-shot CD boot, power on,
 #                                 wait for the guest to power itself off
 #   assert                        a manifest arrived: schema_version==1,
 #                                 system_uuid == domain UUID, memory>0,
@@ -35,9 +35,9 @@ RAMDISK_DIR="$(cd "${E2E_DIR}/../../ramdisk" && pwd)"
 REPO_ROOT="$(cd "${E2E_DIR}/../.." && pwd)"
 
 NODE="${NODE_PREFIX}-1"
-GUEST_MEM_KIB="${PROSPECT_INSPECT_MEM_KIB:-1048576}"   # 1 GiB for the ramdisk
-INSPECT_TIMEOUT="${PROSPECT_INSPECT_TIMEOUT:-300}"      # s to wait for poweroff
-MANIFEST_WAIT="${PROSPECT_INSPECT_MANIFEST_WAIT:-30}"   # s to wait for capture
+GUEST_MEM_KIB="${METALLO_INSPECT_MEM_KIB:-1048576}"   # 1 GiB for the ramdisk
+INSPECT_TIMEOUT="${METALLO_INSPECT_TIMEOUT:-300}"      # s to wait for poweroff
+MANIFEST_WAIT="${METALLO_INSPECT_MANIFEST_WAIT:-30}"   # s to wait for capture
 
 STUB_PID=""; ISOHTTP_PID=""
 DEVIATION=""
@@ -70,7 +70,7 @@ log "bringing up virtual rack (1 node)"
 
 MANIFEST="${STATE_DIR}/manifest.json"
 CONSOLE_LOG="${STATE_DIR}/console-${NODE}.log"
-ISO="${STATE_DIR}/prospect-inspect.iso"
+ISO="${STATE_DIR}/metallo-inspect.iso"
 
 # The domain UUID is, in this lab, the Redfish System Id AND the guest's
 # SMBIOS product UUID — the key the manifest's system_uuid must match.
@@ -127,13 +127,13 @@ log "manifest stub on 127.0.0.1:${STUB_PORT} (guest sees ${SERVER_URL})"
 
 # --- mint an inspection token ------------------------------------------------
 # Phase 1 security: POST /api/v1/inspections requires a single-use token in
-# X-Prospect-Token (docs/notes/inspection-contract.md). Against real prospectd
+# X-Metallo-Token (docs/notes/inspection-contract.md). Against real metallod
 # you would mint it via `POST /api/v1/inspection-tokens` (admin); this test
 # drives the manifest_stub, which only checks the header is *present*, so a
 # locally-generated random token is sufficient to exercise the ramdisk's
 # read-cmdline-and-send path end-to-end.
 INSPECT_TOKEN="e2e-$(head -c16 /dev/urandom | od -An -tx1 | tr -d ' \n')"
-log "minted inspection token (${#INSPECT_TOKEN} chars) for X-Prospect-Token"
+log "minted inspection token (${#INSPECT_TOKEN} chars) for X-Metallo-Token"
 
 # --- build the inspection ISO with the server + token baked in ---------------
 log "building inspection ISO (server=${SERVER_URL})"
@@ -153,24 +153,24 @@ done
 ISO_URL="http://127.0.0.1:${ISO_PORT}/$(basename "${ISO}")"
 log "serving ISO at ${ISO_URL}"
 
-# --- build prospectd ---------------------------------------------------------
-log "building prospectd"
-( cd "${REPO_ROOT}" && GOTOOLCHAIN=local go build -o "${STATE_DIR}/prospectd" ./cmd/prospectd ) \
-  || die "prospectd build failed"
+# --- build metallod ---------------------------------------------------------
+log "building metallod"
+( cd "${REPO_ROOT}" && GOTOOLCHAIN=local go build -o "${STATE_DIR}/metallod" ./cmd/metallod ) \
+  || die "metallod build failed"
 
 # --- drive the inspection via Redfish virtual media (the real path) ----------
 manifest_present() { [ -s "${MANIFEST}" ]; }
 
-log "prospectd inspect (virtual media boot) — this measures vmedia-boot reliability"
+log "metallod inspect (virtual media boot) — this measures vmedia-boot reliability"
 set +e
-"${STATE_DIR}/prospectd" inspect \
+"${STATE_DIR}/metallod" inspect \
   --endpoint "${SUSHY_IP}:${SUSHY_PORT}" --scheme http \
   --cred "${BMC_USER}:${BMC_PASS}" \
   --system "${DOM_UUID}" --iso-url "${ISO_URL}" \
   --wait --timeout "${INSPECT_TIMEOUT}s" 2>&1 | sed 's/^/    inspect| /'
 inspect_rc=${PIPESTATUS[0]}
 set -e
-log "prospectd inspect exited rc=${inspect_rc}"
+log "metallod inspect exited rc=${inspect_rc}"
 
 # Give the stub a moment to persist the body if the POST landed right at power-off.
 for _ in $(seq 1 "${MANIFEST_WAIT}"); do manifest_present && break; sleep 1; done
@@ -241,12 +241,12 @@ if manifest_present; then
     && record PASS "at least 1 nic" "${nnics} nic(s)" \
     || record FAIL "at least 1 nic" "got ${nnics}"
 
-  # The stub rejects a POST without X-Prospect-Token (401) — so a captured
+  # The stub rejects a POST without X-Metallo-Token (401) — so a captured
   # manifest already proves the header travelled; assert the stub logged it too.
-  if grep -q "X-Prospect-Token present" "${STATE_DIR}/log/manifest-stub.log" 2>/dev/null; then
-    record PASS "inspection token sent (X-Prospect-Token)" "header seen by stub"
+  if grep -q "X-Metallo-Token present" "${STATE_DIR}/log/manifest-stub.log" 2>/dev/null; then
+    record PASS "inspection token sent (X-Metallo-Token)" "header seen by stub"
   else
-    record FAIL "inspection token sent (X-Prospect-Token)" "stub logged no token header"
+    record FAIL "inspection token sent (X-Metallo-Token)" "stub logged no token header"
   fi
 fi
 

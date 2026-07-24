@@ -8,10 +8,10 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/gianarb/prospect/internal/store"
+	"github.com/shippingbytes/metallo/internal/store"
 )
 
-// Role is a Prospect authorization role. Phase 1 ships exactly two
+// Role is a Metallo authorization role. Phase 1 ships exactly two
 // (docs/03-roadmap.md Phase 1: "two roles (viewer/admin)"); custom roles and
 // scopes are Phase 4.
 type Role string
@@ -84,7 +84,7 @@ type InspectionTokenStore interface {
 	ConsumeInspectionToken(ctx context.Context, plaintext string) (store.InspectionToken, error)
 }
 
-// Config configures the Authenticator. cmd/prospectd populates it from flags
+// Config configures the Authenticator. cmd/metallod populates it from flags
 // and env.
 type Config struct {
 	// Disabled is the --auth=disabled escape hatch: every request runs as an
@@ -94,7 +94,7 @@ type Config struct {
 	// Issuer is the OIDC issuer URL (--oidc-issuer). Required unless Disabled.
 	Issuer string
 	// ClientID is the public OAuth client the UI and CLI use (default
-	// "prospect-ui"). It is the expected audience of verified id_tokens.
+	// "metallo-ui"). It is the expected audience of verified id_tokens.
 	ClientID string
 	// ClientSecret is empty for a public (PKCE) client, which is the default.
 	ClientSecret string
@@ -107,7 +107,7 @@ type Config struct {
 
 	// AdminPaths are path prefixes that require the admin role even for read
 	// (GET) requests — the audit log, for example. Keeping this list here (fed
-	// by cmd/prospectd's route wiring) rather than in per-handler checks
+	// by cmd/metallod's route wiring) rather than in per-handler checks
 	// preserves the single-chokepoint rule while still letting a few reads be
 	// admin-only (docs task: "GET /api/v1/audit (admin ...)").
 	AdminPaths []string

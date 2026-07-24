@@ -18,7 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
-	"github.com/gianarb/prospect/internal/store/storedb"
+	"github.com/shippingbytes/metallo/internal/store/storedb"
 )
 
 // Action statuses (actions.status). Queued work is claimed by the engine via
@@ -383,7 +383,7 @@ func (s *Store) GetAction(ctx context.Context, id uuid.UUID) (Action, error) {
 
 // AuthenticateAction validates a per-action boot token: the action must
 // exist and carry the hash of plaintext. Used by the provisioning report
-// endpoint (X-Prospect-Token) — multi-use for the lifetime of one action,
+// endpoint (X-Metallo-Token) — multi-use for the lifetime of one action,
 // unlike single-use inspection tokens, because one provision emits several
 // reports (docs/notes/provisioning-contract.md).
 func (s *Store) AuthenticateAction(ctx context.Context, id uuid.UUID, plaintext string) (Action, error) {
@@ -583,7 +583,7 @@ func actionFromRow(r storedb.Action) Action {
 // --- Host lifecycle / labels / pins ---
 
 // CountHostsByState returns the current host count per lifecycle state — the
-// cheap COUNT ... GROUP BY feeding the prospect_hosts_by_state gauge
+// cheap COUNT ... GROUP BY feeding the metallo_hosts_by_state gauge
 // (docs/02-architecture.md §7).
 func (s *Store) CountHostsByState(ctx context.Context) (map[string]int, error) {
 	rows, err := s.q.CountHostsByState(ctx)

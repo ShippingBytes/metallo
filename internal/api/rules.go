@@ -10,10 +10,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/gianarb/prospect/internal/actions"
-	"github.com/gianarb/prospect/internal/auth"
-	"github.com/gianarb/prospect/internal/rules"
-	"github.com/gianarb/prospect/internal/store"
+	"github.com/shippingbytes/metallo/internal/actions"
+	"github.com/shippingbytes/metallo/internal/auth"
+	"github.com/shippingbytes/metallo/internal/rules"
+	"github.com/shippingbytes/metallo/internal/store"
 )
 
 // ruleRequest is the body of POST/PUT /api/v1/rules[/{id}].

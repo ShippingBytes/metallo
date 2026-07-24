@@ -9,7 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/gianarb/prospect/internal/store"
+	"github.com/shippingbytes/metallo/internal/store"
 )
 
 func testHost() store.Host {
@@ -86,7 +86,7 @@ func TestPackageSeedTar(t *testing.T) {
 	if !strings.Contains(files["user-data"], "hostname: x") {
 		t.Errorf("user-data = %q", files["user-data"])
 	}
-	if !strings.Contains(files["meta-data"], "instance-id: prospect-"+h.ID.String()) {
+	if !strings.Contains(files["meta-data"], "instance-id: metallo-"+h.ID.String()) {
 		t.Errorf("meta-data = %q", files["meta-data"])
 	}
 	if len(files) != 2 {

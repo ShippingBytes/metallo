@@ -7,10 +7,10 @@ import (
 	"github.com/google/uuid"
 )
 
-// The types in this file mirror the JSON wire shapes served by prospectd's
+// The types in this file mirror the JSON wire shapes served by metallod's
 // REST API (internal/api/hosts.go, scans.go, inspections.go, handlers.go,
 // and the underlying internal/store.Host/Scan/Snapshot types they encode).
-// prospectctl is a standalone HTTP client — it does not import internal/api
+// metalloctl is a standalone HTTP client — it does not import internal/api
 // or internal/store — so these are kept in sync with the API contract by
 // hand rather than by sharing Go types with the server.
 
@@ -68,7 +68,7 @@ type Scan struct {
 }
 
 // scanTerminal reports whether s.Status is a terminal state `scans start
-// --wait` should stop polling at. prospectd's scan runner only ever
+// --wait` should stop polling at. metallod's scan runner only ever
 // transitions a scan out of "running" once, into "succeeded" or "failed"
 // (internal/api.StartScan / the ScanRunner it calls) — but a CLI polling
 // loop should treat any status other than "running" as terminal so it
@@ -189,7 +189,7 @@ type DryRunResult struct {
 	Skipped     int            `json:"skipped_no_facts"`
 }
 
-// errorResponse is the body shape of every non-2xx prospectd JSON response.
+// errorResponse is the body shape of every non-2xx metallod JSON response.
 type errorResponse struct {
 	Error string `json:"error"`
 }

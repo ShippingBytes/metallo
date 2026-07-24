@@ -8,7 +8,7 @@ import (
 	"github.com/google/cel-go/common/types"
 	"github.com/google/cel-go/common/types/ref"
 
-	"github.com/gianarb/prospect/internal/inventory"
+	"github.com/shippingbytes/metallo/internal/inventory"
 )
 
 // newCELEnv builds the CEL environment selectors compile and evaluate

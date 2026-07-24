@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gianarb/prospect/internal/inventory"
+	"github.com/shippingbytes/metallo/internal/inventory"
 )
 
 // --- fixtures -----------------------------------------------------------

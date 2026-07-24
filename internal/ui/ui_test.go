@@ -12,16 +12,16 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/gianarb/prospect/internal/api"
-	"github.com/gianarb/prospect/internal/auth"
-	"github.com/gianarb/prospect/internal/store"
+	"github.com/shippingbytes/metallo/internal/api"
+	"github.com/shippingbytes/metallo/internal/auth"
+	"github.com/shippingbytes/metallo/internal/store"
 )
 
 // withAdmin returns r carrying an admin principal, mirroring what the RBAC
 // chokepoint injects for an authenticated admin (and for --auth=disabled).
 func withAdmin(r *http.Request) *http.Request {
 	return r.WithContext(auth.WithPrincipal(r.Context(), &auth.Principal{
-		Subject: "admin@prospect.lab", Email: "admin@prospect.lab", Role: auth.RoleAdmin,
+		Subject: "admin@metallo.lab", Email: "admin@metallo.lab", Role: auth.RoleAdmin,
 	}))
 }
 
@@ -29,7 +29,7 @@ func withAdmin(r *http.Request) *http.Request {
 // triggers should render for it).
 func withViewer(r *http.Request) *http.Request {
 	return r.WithContext(auth.WithPrincipal(r.Context(), &auth.Principal{
-		Subject: "viewer@prospect.lab", Email: "viewer@prospect.lab", Role: auth.RoleViewer,
+		Subject: "viewer@metallo.lab", Email: "viewer@metallo.lab", Role: auth.RoleViewer,
 	}))
 }
 
@@ -625,7 +625,7 @@ func TestCreateHostActionEnqueuesInspect(t *testing.T) {
 	if len(acts) != 1 || acts[0].Type != store.ActionTypeInspect {
 		t.Fatalf("expected one inspect action created, got %+v", acts)
 	}
-	if acts[0].CreatedBy != "admin@prospect.lab" {
+	if acts[0].CreatedBy != "admin@metallo.lab" {
 		t.Errorf("CreatedBy = %q, want the admin principal name", acts[0].CreatedBy)
 	}
 }

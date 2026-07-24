@@ -7,7 +7,7 @@ import (
 
 	"github.com/yuin/goldmark"
 
-	"github.com/gianarb/prospect/docs"
+	"github.com/shippingbytes/metallo/docs"
 )
 
 // goldmark is the markdown renderer for the UI's collapsible help panels.

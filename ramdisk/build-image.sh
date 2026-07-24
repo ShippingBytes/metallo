@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# build-image.sh — build the minimal UEFI-bootable RAW OS image the Prospect
+# build-image.sh — build the minimal UEFI-bootable RAW OS image the Metallo
 # provisioning e2e writes to a target disk. Output is a zstd-compressed raw
 # image plus the SHA-256 of the *uncompressed* bytes (the provisioning contract
 # verifies the decompressed image against exactly this digest).
@@ -7,9 +7,9 @@
 #   ramdisk/build-image.sh [out-dir]
 #
 # Produces in <out-dir> (default ramdisk/):
-#   prospect-testimg.raw        the raw disk image (kept for local inspection)
-#   prospect-testimg.raw.zst    zstd-compressed image (prospect.image=)
-#   prospect-testimg.sha256     hex SHA-256 of the UNCOMPRESSED raw image
+#   metallo-testimg.raw        the raw disk image (kept for local inspection)
+#   metallo-testimg.raw.zst    zstd-compressed image (metallo.image=)
+#   metallo-testimg.sha256     hex SHA-256 of the UNCOMPRESSED raw image
 #
 # The image is a GPT disk with one FAT32 ESP containing:
 #   /EFI/BOOT/BOOTX64.EFI   GRUB-EFI standalone (removable-media fallback loader,
@@ -24,7 +24,7 @@
 # There is deliberately NO CIDATA partition here: the provisioning agent creates
 # it in the disk's free space at provision time (docs/notes/provisioning-contract.md).
 #
-# Assumes the nix devShell PATH + PROSPECT_KERNEL / PROSPECT_KERNEL_MODULES.
+# Assumes the nix devShell PATH + METALLO_KERNEL / METALLO_KERNEL_MODULES.
 set -euo pipefail
 
 RAMDISK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -32,9 +32,9 @@ REPO_ROOT="$(cd "${RAMDISK_DIR}/.." && pwd)"
 OUT_DIR="${1:-${RAMDISK_DIR}}"
 mkdir -p "${OUT_DIR}"
 
-RAW="${OUT_DIR}/prospect-testimg.raw"
-ZST="${OUT_DIR}/prospect-testimg.raw.zst"
-SHA="${OUT_DIR}/prospect-testimg.sha256"
+RAW="${OUT_DIR}/metallo-testimg.raw"
+ZST="${OUT_DIR}/metallo-testimg.raw.zst"
+SHA="${OUT_DIR}/metallo-testimg.sha256"
 
 # Modules the seedboot initramfs needs: virtio NIC + AHCI/SATA disk + vfat (to
 # mount the CIDATA seed) + the NLS codepages the vfat default mount pulls in.
@@ -42,8 +42,8 @@ SEED_MODULES=(virtio_pci virtio_net ahci ata_piix sd_mod vfat nls_cp437 nls_asci
 
 # Image geometry. 256 MiB image leaves the rest of the (≥1 GiB) target disk free
 # for the agent's appended CIDATA partition. ESP 128 MiB holds kernel+initrd.
-IMG_SIZE="${PROSPECT_TESTIMG_SIZE:-268435456}"       # 256 MiB
-ESP_SIZE="${PROSPECT_TESTIMG_ESP_SIZE:-134217728}"   # 128 MiB
+IMG_SIZE="${METALLO_TESTIMG_SIZE:-268435456}"       # 256 MiB
+ESP_SIZE="${METALLO_TESTIMG_ESP_SIZE:-134217728}"   # 128 MiB
 
 log() { printf '>>> [build-image] %s\n' "$*" >&2; }
 die() { printf 'ERROR [build-image]: %s\n' "$*" >&2; exit 1; }
@@ -52,10 +52,10 @@ for tool in go grub-mkstandalone cpio gzip xz zstd sha256sum; do
   command -v "${tool}" >/dev/null 2>&1 || die "'${tool}' not on PATH — run inside 'nix develop'"
 done
 
-KERNEL="${PROSPECT_KERNEL:-}"
-MODULES="${PROSPECT_KERNEL_MODULES:-}"
-[ -n "${KERNEL}" ] && [ -f "${KERNEL}" ] || die "PROSPECT_KERNEL unset/missing — run inside 'nix develop'"
-[ -n "${MODULES}" ] && [ -d "${MODULES}/lib/modules" ] || die "PROSPECT_KERNEL_MODULES unset/missing — run inside 'nix develop'"
+KERNEL="${METALLO_KERNEL:-}"
+MODULES="${METALLO_KERNEL_MODULES:-}"
+[ -n "${KERNEL}" ] && [ -f "${KERNEL}" ] || die "METALLO_KERNEL unset/missing — run inside 'nix develop'"
+[ -n "${MODULES}" ] && [ -d "${MODULES}/lib/modules" ] || die "METALLO_KERNEL_MODULES unset/missing — run inside 'nix develop'"
 
 MODVER="$(ls "${MODULES}/lib/modules" | head -1)"
 MODROOT="${MODULES}/lib/modules/${MODVER}"
@@ -125,7 +125,7 @@ set default=0
 serial --unit=0 --speed=115200
 terminal_input console serial
 terminal_output console serial
-menuentry "prospect-provisioned" {
+menuentry "metallo-provisioned" {
   search --no-floppy --file --set=root /kernel
   echo "Booting provisioned disk image (seedboot cloud-init shim)"
   linux ($root)/kernel console=tty0 console=ttyS0,115200 random.trust_cpu=on panic=10

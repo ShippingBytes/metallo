@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Shared helpers for the Prospect e2e lab. Sourced by up.sh / down.sh / smoke.sh.
+# Shared helpers for the Metallo e2e lab. Sourced by up.sh / down.sh / smoke.sh.
 
 E2E_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STATE_DIR="${E2E_DIR}/state"
@@ -8,14 +8,14 @@ STATE_DIR="${E2E_DIR}/state"
 LIBVIRT_URI="qemu:///session"
 VIRSH=(virsh -c "${LIBVIRT_URI}")
 
-NODE_PREFIX="prospect-node"
-POOL_NAME="prospect-e2e"
+NODE_PREFIX="metallo-node"
+POOL_NAME="metallo-e2e"
 
 # Redfish endpoint + BMC credentials (overridable, documented in README.md).
-SUSHY_IP="${PROSPECT_BMC_IP:-127.0.0.1}"
-SUSHY_PORT="${PROSPECT_BMC_PORT:-8000}"
-BMC_USER="${PROSPECT_BMC_USER:-admin}"
-BMC_PASS="${PROSPECT_BMC_PASS:-prospect0}"
+SUSHY_IP="${METALLO_BMC_IP:-127.0.0.1}"
+SUSHY_PORT="${METALLO_BMC_PORT:-8000}"
+BMC_USER="${METALLO_BMC_USER:-admin}"
+BMC_PASS="${METALLO_BMC_PASS:-metallo0}"
 REDFISH="http://${SUSHY_IP}:${SUSHY_PORT}"
 
 log() { printf '>>> %s\n' "$*" >&2; }

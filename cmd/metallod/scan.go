@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"text/tabwriter"
 
-	"github.com/gianarb/prospect/internal/discovery"
+	"github.com/shippingbytes/metallo/internal/discovery"
 )
 
 // stringSlice collects a repeatable string flag in order.
@@ -25,7 +25,7 @@ func (s *stringSlice) Set(v string) error {
 	return nil
 }
 
-// runScan implements `prospectd scan` — the Phase 0 discovery spike
+// runScan implements `metallod scan` — the Phase 0 discovery spike
 // (docs/03-roadmap.md Phase 0). Exits non-zero (via returned error) when no
 // endpoint is found.
 func runScan(args []string, stdout, stderr io.Writer) error {
@@ -41,7 +41,7 @@ func runScan(args []string, stdout, stderr io.Writer) error {
 	concurrency := fs.Int("concurrency", 0, "max concurrent probes (0 = auto)")
 
 	fs.Usage = func() {
-		fprintf(stderr, "Usage: prospectd scan --targets CIDR|host[:port] [--cred user:pass]...\n\n")
+		fprintf(stderr, "Usage: metallod scan --targets CIDR|host[:port] [--cred user:pass]...\n\n")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {

@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/gianarb/prospect/internal/store"
+	"github.com/shippingbytes/metallo/internal/store"
 )
 
 // exemptPrefixes are paths that never require authentication: liveness/version
@@ -293,7 +293,7 @@ func (s *statusCapture) Write(b []byte) (int, error) {
 // --- Inspection-token middleware ---
 
 // InspectionTokenMiddleware gates POST /api/v1/inspections on a valid,
-// unexpired, single-use token presented in X-Prospect-Token (minted via POST
+// unexpired, single-use token presented in X-Metallo-Token (minted via POST
 // /api/v1/inspection-tokens). It is independent of OIDC: the ramdisk agent has
 // no user identity. On success it stamps a RoleInspection principal so the
 // audit middleware attributes the call to the token's creator.
@@ -309,9 +309,9 @@ func (a *Authenticator) InspectionTokenMiddleware(st InspectionTokenStore) func(
 				return
 			}
 
-			token := strings.TrimSpace(r.Header.Get("X-Prospect-Token"))
+			token := strings.TrimSpace(r.Header.Get("X-Metallo-Token"))
 			if token == "" {
-				writeJSONError(w, http.StatusUnauthorized, "inspection token required (X-Prospect-Token)")
+				writeJSONError(w, http.StatusUnauthorized, "inspection token required (X-Metallo-Token)")
 				return
 			}
 			tok, err := st.ConsumeInspectionToken(r.Context(), token)

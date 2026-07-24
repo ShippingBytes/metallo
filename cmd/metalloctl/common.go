@@ -50,7 +50,7 @@ func envOr(key, def string) string {
 }
 
 // stringSlice collects a repeatable string flag in order, matching
-// cmd/prospectd's --targets/--cred flag style.
+// cmd/metallod's --targets/--cred flag style.
 type stringSlice []string
 
 func (s *stringSlice) String() string { return strings.Join(*s, ",") }
@@ -60,12 +60,12 @@ func (s *stringSlice) Set(v string) error {
 }
 
 // fprintf/fprintln wrap fmt so terminal writes (never acted on if they
-// fail) stay errcheck-clean at every call site, matching cmd/prospectd.
+// fail) stay errcheck-clean at every call site, matching cmd/metallod.
 func fprintf(w io.Writer, format string, a ...any) { _, _ = fmt.Fprintf(w, format, a...) }
 func fprintln(w io.Writer, a ...any)               { _, _ = fmt.Fprintln(w, a...) }
 
 // dash returns "-" for an empty/whitespace string, for compact table
-// cells, matching cmd/prospectd's scan table.
+// cells, matching cmd/metallod's scan table.
 func dash(s string) string {
 	if strings.TrimSpace(s) == "" {
 		return "-"
@@ -81,7 +81,7 @@ func dashPtr(s *string) string {
 	return dash(*s)
 }
 
-// newTabwriter returns a tabwriter configured like cmd/prospectd's table
+// newTabwriter returns a tabwriter configured like cmd/metallod's table
 // output (2-space padding, no minwidth).
 func newTabwriter(w io.Writer) *tabwriter.Writer {
 	return tabwriter.NewWriter(w, 0, 2, 2, ' ', 0)
@@ -103,7 +103,7 @@ func isBoolFlag(f *flag.Flag) bool {
 
 // splitFlagsAndArgs separates flag tokens (with their values) from positional
 // arguments so a positional may appear before flags — e.g.
-// `prospectctl hosts inspect <id> --wait` — without tripping Go's flag
+// `metalloctl hosts inspect <id> --wait` — without tripping Go's flag
 // package, which otherwise stops parsing at the first non-flag token and
 // leaves trailing flags as extra positionals. It is flag-set-aware: a known
 // non-bool flag consumes the following token as its value; `--flag=value` and

@@ -9,10 +9,10 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 
-	"github.com/gianarb/prospect/internal/api"
-	"github.com/gianarb/prospect/internal/discovery"
-	"github.com/gianarb/prospect/internal/inventory"
-	"github.com/gianarb/prospect/internal/observability"
+	"github.com/shippingbytes/metallo/internal/api"
+	"github.com/shippingbytes/metallo/internal/discovery"
+	"github.com/shippingbytes/metallo/internal/inventory"
+	"github.com/shippingbytes/metallo/internal/observability"
 )
 
 // scanRunner implements api.ScanRunner by wiring the discovery scanner to the
@@ -78,7 +78,7 @@ func (s *scanRunner) Run(ctx context.Context, scanID uuid.UUID, targets []string
 	}
 
 	// "completed" matches the store's terminal scan status string
-	// (store.FinishScanParams / api's scan JSON) so prospect_scans_completed
+	// (store.FinishScanParams / api's scan JSON) so metallo_scans_completed
 	// and the persisted scan row agree on what success is called.
 	s.recordTerminal(ctx, "completed", start)
 	s.logger.Info("scan completed",

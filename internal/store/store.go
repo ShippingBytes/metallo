@@ -12,12 +12,12 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/gianarb/prospect/internal/store/storedb"
+	"github.com/shippingbytes/metallo/internal/store/storedb"
 )
 
-// DefaultDSN is used when PROSPECT_DB_URL is unset, matching the port and
+// DefaultDSN is used when METALLO_DB_URL is unset, matching the port and
 // database hack/dev/postgres.sh provisions for local dev.
-const DefaultDSN = "postgres://127.0.0.1:5433/prospect?sslmode=disable"
+const DefaultDSN = "postgres://127.0.0.1:5433/metallo?sslmode=disable"
 
 // ErrNotFound is returned by Get* methods when no row matches.
 var ErrNotFound = errors.New("store: not found")

@@ -11,7 +11,7 @@ NODES="${1:-3}"
 for tool in virsh qemu-img qemu-system-x86_64 sushy-emulator python3 curl jq; do
   command -v "${tool}" >/dev/null 2>&1 || die "'${tool}' not on PATH — run inside 'nix develop'"
 done
-[ -n "${PROSPECT_OVMF_CODE:-}" ] && [ -f "${PROSPECT_OVMF_CODE}" ] || die "PROSPECT_OVMF_CODE unset/missing — run inside 'nix develop'"
+[ -n "${METALLO_OVMF_CODE:-}" ] && [ -f "${METALLO_OVMF_CODE}" ] || die "METALLO_OVMF_CODE unset/missing — run inside 'nix develop'"
 
 # Start from a clean slate (down.sh is idempotent).
 "${E2E_DIR}/down.sh" --quiet
@@ -50,7 +50,7 @@ for i in $(seq 1 "${NODES}"); do
   # Disk size is env-overridable so heavier demos (e.g. ubuntu-demo.sh, which
   # writes a ~2.5 GiB real OS image) can ask for more headroom; default 1 GiB
   # matches the ramdisk-only fleet-e2e/inspect demos.
-  DISK_GIB="${PROSPECT_E2E_DISK_GIB:-1}"
+  DISK_GIB="${METALLO_E2E_DISK_GIB:-1}"
   qemu-img create -q -f qcow2 "${disk}" "${DISK_GIB}G"
 
   "${VIRSH[@]}" define /dev/stdin >/dev/null <<EOF
@@ -60,8 +60,8 @@ for i in $(seq 1 "${NODES}"); do
   <vcpu>1</vcpu>
   <os>
     <type arch='x86_64' machine='q35'>hvm</type>
-    <loader readonly='yes' type='pflash'>${PROSPECT_OVMF_CODE}</loader>
-    <nvram template='${PROSPECT_OVMF_VARS}'>${nvram}</nvram>
+    <loader readonly='yes' type='pflash'>${METALLO_OVMF_CODE}</loader>
+    <nvram template='${METALLO_OVMF_VARS}'>${nvram}</nvram>
     <boot dev='hd'/>
   </os>
   <features><acpi/></features>

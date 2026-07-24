@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Local dex (OIDC identity provider) for prospectd's auth path — no Docker,
-# just the dex binary from the devShell (flake.nix). prospectd is a pure OIDC
+# Local dex (OIDC identity provider) for metallod's auth path — no Docker,
+# just the dex binary from the devShell (flake.nix). metallod is a pure OIDC
 # relying party against it: we never store passwords (docs/02-architecture.md
 # §6). Two static lab users, a public authorization-code+PKCE client for the
 # UI/CLI, and the ROPC (password) grant enabled so shell scripts can mint
@@ -16,11 +16,11 @@
 # (gitignored); `rm -rf hack/dev/state` resets everything.
 #
 # Config surface (env, all optional — sane lab defaults):
-#   PROSPECT_DEX_ADDR            bind + issuer host:port   (127.0.0.1:5556)
-#   PROSPECT_DEX_ADMIN_PASSWORD  admin@prospect.lab pw     (prospect-admin)
-#   PROSPECT_DEX_VIEWER_PASSWORD viewer@prospect.lab pw    (prospect-viewer)
-#   PROSPECT_DEX_CLIENT_ID       public client id          (prospect-ui)
-#   PROSPECT_DEX_REDIRECT_URIS   space/comma-sep callbacks (http://127.0.0.1:8420/callback)
+#   METALLO_DEX_ADDR            bind + issuer host:port   (127.0.0.1:5556)
+#   METALLO_DEX_ADMIN_PASSWORD  admin@metallo.lab pw     (metallo-admin)
+#   METALLO_DEX_VIEWER_PASSWORD viewer@metallo.lab pw    (metallo-viewer)
+#   METALLO_DEX_CLIENT_ID       public client id          (metallo-ui)
+#   METALLO_DEX_REDIRECT_URIS   space/comma-sep callbacks (http://127.0.0.1:8420/callback)
 set -euo pipefail
 
 DEV_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -29,12 +29,12 @@ CONFIG="${STATE_DIR}/config.yaml"
 LOGFILE="${STATE_DIR}/dex.log"
 PIDFILE="${STATE_DIR}/dex.pid"
 
-ADDR="${PROSPECT_DEX_ADDR:-127.0.0.1:5556}"
+ADDR="${METALLO_DEX_ADDR:-127.0.0.1:5556}"
 ISSUER="http://${ADDR}"
-ADMIN_PW="${PROSPECT_DEX_ADMIN_PASSWORD:-prospect-admin}"
-VIEWER_PW="${PROSPECT_DEX_VIEWER_PASSWORD:-prospect-viewer}"
-CLIENT_ID="${PROSPECT_DEX_CLIENT_ID:-prospect-ui}"
-REDIRECT_URIS="${PROSPECT_DEX_REDIRECT_URIS:-http://127.0.0.1:8420/callback}"
+ADMIN_PW="${METALLO_DEX_ADMIN_PASSWORD:-metallo-admin}"
+VIEWER_PW="${METALLO_DEX_VIEWER_PASSWORD:-metallo-viewer}"
+CLIENT_ID="${METALLO_DEX_CLIENT_ID:-metallo-ui}"
+REDIRECT_URIS="${METALLO_DEX_REDIRECT_URIS:-http://127.0.0.1:8420/callback}"
 
 log() { printf '>>> [dex] %s\n' "$*" >&2; }
 die() { printf 'ERROR [dex]: %s\n' "$*" >&2; exit 1; }
@@ -90,17 +90,17 @@ oauth2:
   skipApprovalScreen: true
 enablePasswordDB: true
 staticPasswords:
-  - email: admin@prospect.lab
+  - email: admin@metallo.lab
     hash: "${admin_hash}"
     username: admin
     userID: "08a8684b-db88-4b73-90a9-3cd1661f5466"
-  - email: viewer@prospect.lab
+  - email: viewer@metallo.lab
     hash: "${viewer_hash}"
     username: viewer
     userID: "41331323-6f44-45e6-b3b9-2c4b60c02be5"
 staticClients:
   - id: ${CLIENT_ID}
-    name: Prospect UI
+    name: Metallo UI
     public: true
     redirectURIs:${redirect_yaml}
 EOF
@@ -134,7 +134,7 @@ do_start() {
     sleep 0.25
   done
   [ -n "${ok}" ] || die "dex not answering discovery on ${ISSUER} (see ${LOGFILE})"
-  log "ready: ${ISSUER} (client=${CLIENT_ID}, users=admin@prospect.lab/viewer@prospect.lab)"
+  log "ready: ${ISSUER} (client=${CLIENT_ID}, users=admin@metallo.lab/viewer@metallo.lab)"
 }
 
 do_stop() {

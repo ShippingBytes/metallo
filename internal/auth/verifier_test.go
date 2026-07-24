@@ -85,17 +85,17 @@ func TestOIDCVerifierVerifiesRealJWT(t *testing.T) {
 	ji := newJWKSIssuer(t)
 	ctx := context.Background()
 
-	prov, err := newOIDCProvider(ctx, Config{Issuer: ji.server.URL, ClientID: "prospect-ui"})
+	prov, err := newOIDCProvider(ctx, Config{Issuer: ji.server.URL, ClientID: "metallo-ui"})
 	if err != nil {
 		t.Fatalf("newOIDCProvider: %v", err)
 	}
 
 	raw := ji.sign(t, map[string]any{
 		"iss":    ji.server.URL,
-		"aud":    "prospect-ui",
+		"aud":    "metallo-ui",
 		"sub":    "user-123",
-		"email":  "admin@prospect.lab",
-		"groups": []string{"prospect-admins"},
+		"email":  "admin@metallo.lab",
+		"groups": []string{"metallo-admins"},
 		"exp":    time.Now().Add(time.Hour).Unix(),
 		"iat":    time.Now().Unix(),
 	})
@@ -104,18 +104,18 @@ func TestOIDCVerifierVerifiesRealJWT(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Verify: %v", err)
 	}
-	if claims.Subject != "user-123" || claims.Email != "admin@prospect.lab" {
+	if claims.Subject != "user-123" || claims.Email != "admin@metallo.lab" {
 		t.Fatalf("claims = %+v, unexpected", claims)
 	}
-	if len(claims.Groups) != 1 || claims.Groups[0] != "prospect-admins" {
-		t.Fatalf("groups = %v, want [prospect-admins]", claims.Groups)
+	if len(claims.Groups) != 1 || claims.Groups[0] != "metallo-admins" {
+		t.Fatalf("groups = %v, want [metallo-admins]", claims.Groups)
 	}
 }
 
 func TestOIDCVerifierRejectsWrongAudienceAndExpiry(t *testing.T) {
 	ji := newJWKSIssuer(t)
 	ctx := context.Background()
-	prov, err := newOIDCProvider(ctx, Config{Issuer: ji.server.URL, ClientID: "prospect-ui"})
+	prov, err := newOIDCProvider(ctx, Config{Issuer: ji.server.URL, ClientID: "metallo-ui"})
 	if err != nil {
 		t.Fatalf("newOIDCProvider: %v", err)
 	}
@@ -130,7 +130,7 @@ func TestOIDCVerifierRejectsWrongAudienceAndExpiry(t *testing.T) {
 
 	// Expired.
 	expired := ji.sign(t, map[string]any{
-		"iss": ji.server.URL, "aud": "prospect-ui", "sub": "u", "exp": time.Now().Add(-time.Hour).Unix(),
+		"iss": ji.server.URL, "aud": "metallo-ui", "sub": "u", "exp": time.Now().Add(-time.Hour).Unix(),
 	})
 	if _, err := prov.verifier.Verify(ctx, expired); err == nil {
 		t.Fatal("expected expired token to be rejected")

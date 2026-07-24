@@ -6,14 +6,14 @@ import (
 	"io"
 )
 
-// runHealthz implements `prospectctl healthz`: GET /healthz, table or JSON.
+// runHealthz implements `metalloctl healthz`: GET /healthz, table or JSON.
 func runHealthz(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("healthz", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	server := fs.String("server", envOr("PROSPECT_SERVER", defaultServer), "prospectd server URL (env PROSPECT_SERVER)")
+	server := fs.String("server", envOr("METALLO_SERVER", defaultServer), "metallod server URL (env METALLO_SERVER)")
 	asJSON := fs.Bool("json", false, "emit the healthz response as JSON")
 	fs.Usage = func() {
-		fprintf(stderr, "Usage: prospectctl healthz [--server URL] [--json]\n\n")
+		fprintf(stderr, "Usage: metalloctl healthz [--server URL] [--json]\n\n")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {

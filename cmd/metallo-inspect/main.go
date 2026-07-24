@@ -1,15 +1,15 @@
-// Command prospect-inspect is the in-guest ramdisk agent: a static,
-// dependency-light Go binary that runs as PID 1 (/init) inside the Prospect
-// ramdisk. It has two modes, selected by prospect.mode= on the kernel cmdline
+// Command metallo-inspect is the in-guest ramdisk agent: a static,
+// dependency-light Go binary that runs as PID 1 (/init) inside the Metallo
+// ramdisk. It has two modes, selected by metallo.mode= on the kernel cmdline
 // (default inspect, so every Phase 2 inspection ISO keeps working unchanged;
 // the binary name predates the second mode):
 //
 //   - inspect: bring up the network, collect a hardware manifest
 //     (docs/notes/inspection-contract.md), POST it to the server named on the
-//     kernel cmdline (prospect.server=), and power the machine off.
+//     kernel cmdline (metallo.server=), and power the machine off.
 //   - provision: stream a zstd-compressed raw OS image onto the target disk,
 //     verify the decompressed SHA-256, append a cloud-init NoCloud CIDATA
-//     seed partition, report progress to prospect.report=, and reboot into
+//     seed partition, report progress to metallo.report=, and reboot into
 //     the imaged disk (docs/notes/provisioning-contract.md). Failure reports
 //     and powers off instead.
 //
@@ -23,7 +23,7 @@
 // it then skips mounts/networking/poweroff and just collects, printing (and
 // optionally POSTing, with --server) the manifest. Build it static:
 //
-//	CGO_ENABLED=0 go build ./cmd/prospect-inspect
+//	CGO_ENABLED=0 go build ./cmd/metallo-inspect
 //
 // LLDP note: passive LLDP capture is intentionally omitted in this spike.
 // gopacket's live-capture path is awkward to make work CGO-free in a minimal
@@ -46,10 +46,10 @@ import (
 )
 
 func main() {
-	fs := flag.NewFlagSet("prospect-inspect", flag.ContinueOnError)
+	fs := flag.NewFlagSet("metallo-inspect", flag.ContinueOnError)
 	serverFlag := fs.String("server", "", "manifest POST target base URL (overrides env/cmdline; dev use)")
-	tokenFlag := fs.String("token", "", "inspection token for X-Prospect-Token (overrides env/cmdline; dev use)")
-	modeFlag := fs.String("mode", "", "agent mode: inspect|provision (overrides prospect.mode cmdline; dev use)")
+	tokenFlag := fs.String("token", "", "inspection token for X-Metallo-Token (overrides env/cmdline; dev use)")
+	modeFlag := fs.String("mode", "", "agent mode: inspect|provision (overrides metallo.mode cmdline; dev use)")
 	collectOnly := fs.Bool("collect-only", false, "collect and print the manifest, do not POST or power off (dev use)")
 	noPower := fs.Bool("no-poweroff", false, "never power off, even when running as init (dev use)")
 	// As init the kernel may hand us cmdline tokens as argv; ignore parse
@@ -60,7 +60,7 @@ func main() {
 	start := time.Now()
 	logf := consoleLogger()
 
-	logf("prospect-inspect starting (pid=%d, init=%v)", os.Getpid(), isInit)
+	logf("metallo-inspect starting (pid=%d, init=%v)", os.Getpid(), isInit)
 
 	// As init, guarantee a power-off no matter how we exit — returning from
 	// PID 1 panics the kernel.
@@ -107,7 +107,7 @@ func main() {
 	case *collectOnly:
 		logf("collect-only: not posting")
 	case server == "":
-		logf("no prospect.server configured: manifest not posted")
+		logf("no metallo.server configured: manifest not posted")
 	default:
 		if err := postManifest(server, token, manifest, logf); err != nil {
 			logf("POST failed after retries: %v", err)
@@ -124,41 +124,41 @@ func main() {
 // 1 in the ramdisk is the kernel console (console=ttyS0 on the cmdline).
 func consoleLogger() func(string, ...any) {
 	return func(format string, args ...any) {
-		fmt.Printf("[prospect-inspect %s] %s\n",
+		fmt.Printf("[metallo-inspect %s] %s\n",
 			time.Now().Format("15:04:05"), fmt.Sprintf(format, args...))
 	}
 }
 
 // resolveServer determines the manifest POST target, in priority order:
-// --server flag, PROSPECT_SERVER env, then prospect.server= on the kernel
+// --server flag, METALLO_SERVER env, then metallo.server= on the kernel
 // cmdline (the contract's fixed discovery mechanism).
 func resolveServer(flagVal string, logf func(string, ...any)) string {
 	if flagVal != "" {
 		return strings.TrimRight(flagVal, "/")
 	}
-	if env := os.Getenv("PROSPECT_SERVER"); env != "" {
+	if env := os.Getenv("METALLO_SERVER"); env != "" {
 		return strings.TrimRight(env, "/")
 	}
-	if v := cmdlineValue("prospect.server"); v != "" {
+	if v := cmdlineValue("metallo.server"); v != "" {
 		logf("server from kernel cmdline: %s", v)
 		return strings.TrimRight(v, "/")
 	}
 	return ""
 }
 
-// resolveToken determines the inspection token to present in X-Prospect-Token,
-// in priority order: --token flag, PROSPECT_TOKEN env, then prospect.token= on
+// resolveToken determines the inspection token to present in X-Metallo-Token,
+// in priority order: --token flag, METALLO_TOKEN env, then metallo.token= on
 // the kernel cmdline (baked into the ISO at build time, alongside
-// prospect.server). Empty when the deployment runs without inspection tokens
+// metallo.server). Empty when the deployment runs without inspection tokens
 // (e.g. --auth=disabled server).
 func resolveToken(flagVal string, logf func(string, ...any)) string {
 	if flagVal != "" {
 		return flagVal
 	}
-	if env := os.Getenv("PROSPECT_TOKEN"); env != "" {
+	if env := os.Getenv("METALLO_TOKEN"); env != "" {
 		return env
 	}
-	if v := cmdlineValue("prospect.token"); v != "" {
+	if v := cmdlineValue("metallo.token"); v != "" {
 		logf("inspection token present on kernel cmdline (%d chars)", len(v))
 		return v
 	}
@@ -166,17 +166,17 @@ func resolveToken(flagVal string, logf func(string, ...any)) string {
 }
 
 // resolveMode determines the agent mode, in priority order: --mode flag,
-// PROSPECT_MODE env, prospect.mode= on the kernel cmdline. Anything other
+// METALLO_MODE env, metallo.mode= on the kernel cmdline. Anything other
 // than "provision" (including empty and unknown values) means inspect — the
 // safe, Phase 2-compatible default: an unknown mode must never start writing
 // disks.
 func resolveMode(flagVal string, logf func(string, ...any)) string {
 	mode := flagVal
 	if mode == "" {
-		mode = os.Getenv("PROSPECT_MODE")
+		mode = os.Getenv("METALLO_MODE")
 	}
 	if mode == "" {
-		mode = cmdlineValue("prospect.mode")
+		mode = cmdlineValue("metallo.mode")
 	}
 	if mode == "provision" {
 		logf("mode: provision")
@@ -206,7 +206,7 @@ func cmdlineValue(key string) string {
 // with capped exponential backoff for up to ~60s total. It treats any 2xx as
 // success; a 4xx (e.g. 401 bad/expired token, 404 unknown system, 400 bad
 // schema) is terminal and not retried, since retrying cannot change the
-// outcome. token, when non-empty, is sent as X-Prospect-Token — the single-use
+// outcome. token, when non-empty, is sent as X-Metallo-Token — the single-use
 // inspection token that authorizes this POST (docs/notes/inspection-contract.md).
 func postManifest(server, token string, m Manifest, logf func(string, ...any)) error {
 	url := server + "/api/v1/inspections"
@@ -252,7 +252,7 @@ func postOnce(client *http.Client, url, token string, body []byte) (int, string,
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if token != "" {
-		req.Header.Set("X-Prospect-Token", token)
+		req.Header.Set("X-Metallo-Token", token)
 	}
 	resp, err := client.Do(req)
 	if err != nil {

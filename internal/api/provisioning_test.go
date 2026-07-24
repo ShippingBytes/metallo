@@ -17,8 +17,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/gianarb/prospect/internal/actions"
-	"github.com/gianarb/prospect/internal/store"
+	"github.com/shippingbytes/metallo/internal/actions"
+	"github.com/shippingbytes/metallo/internal/store"
 )
 
 // --- fakeStore: Phase 3 methods ---
@@ -509,7 +509,7 @@ func TestProvisionReportEndpoint(t *testing.T) {
 	report := func(token string, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/provisions/"+a.ID.String()+"/status", strings.NewReader(body))
 		if token != "" {
-			req.Header.Set("X-Prospect-Token", token)
+			req.Header.Set("X-Metallo-Token", token)
 		}
 		rec := httptest.NewRecorder()
 		r.ServeHTTP(rec, req)

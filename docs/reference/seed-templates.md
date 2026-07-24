@@ -46,9 +46,9 @@ check (`ValidateSeedTemplate`) only verifies the template *parses*.
 ```yaml
 #cloud-config
 hostname: node-{{.Host.Serial}}
-# {{.Host.Vendor}} {{.Host.Model}} ({{.Host.CPUArch}}) provisioned by Prospect.
+# {{.Host.Vendor}} {{.Host.Model}} ({{.Host.CPUArch}}) provisioned by Metallo.
 write_files:
-  - path: /etc/prospect-host
+  - path: /etc/metallo-host
     content: |
       id={{.Host.ID}}
       endpoint={{.Host.Endpoint}}
@@ -56,7 +56,7 @@ write_files:
       cpu={{.Host.CPUModel}}
       rack={{index .Host.Labels "rack"}}
 runcmd:
-  - echo "provisioned on $(date -u +%FT%TZ)" >> /etc/prospect-host
+  - echo "provisioned on $(date -u +%FT%TZ)" >> /etc/metallo-host
 ```
 
 ## NoCloud seed packaging
@@ -66,7 +66,7 @@ runcmd:
 `meta-data` file carries a stable instance-id derived from the host id:
 
 ```
-instance-id: prospect-<host-id>
+instance-id: metallo-<host-id>
 ```
 
 cloud-init therefore treats a reprovision as a fresh instance boot per

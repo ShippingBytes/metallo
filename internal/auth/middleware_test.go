@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gianarb/prospect/internal/store"
+	"github.com/shippingbytes/metallo/internal/store"
 )
 
 // fakeVerifier resolves a raw token to preset claims, or an error.
@@ -54,7 +54,7 @@ func (f *fakeTokenStore) ConsumeInspectionToken(_ context.Context, plaintext str
 	defer f.mu.Unlock()
 	if f.valid[plaintext] {
 		f.valid[plaintext] = false // single-use
-		return store.InspectionToken{CreatedBy: "admin@prospect.lab"}, nil
+		return store.InspectionToken{CreatedBy: "admin@metallo.lab"}, nil
 	}
 	return store.InspectionToken{}, store.ErrTokenInvalid
 }
@@ -70,7 +70,7 @@ func testAuth(t *testing.T, verifier TokenVerifier) *Authenticator {
 	return &Authenticator{
 		verifier:   verifier,
 		session:    codec,
-		roles:      RoleMapper{AdminEmails: []string{"admin@prospect.lab"}, ViewerEmails: []string{"viewer@prospect.lab"}},
+		roles:      RoleMapper{AdminEmails: []string{"admin@metallo.lab"}, ViewerEmails: []string{"viewer@metallo.lab"}},
 		adminPaths: []string{"/api/v1/audit"},
 		now:        time.Now,
 	}
@@ -85,9 +85,9 @@ func okHandler() http.Handler {
 
 func TestMiddlewareRBACMatrix(t *testing.T) {
 	verifier := fakeVerifier{claims: map[string]*Claims{
-		"admin-tok":  {Subject: "a", Email: "admin@prospect.lab"},
-		"viewer-tok": {Subject: "v", Email: "viewer@prospect.lab"},
-		"norole-tok": {Subject: "n", Email: "nobody@prospect.lab"},
+		"admin-tok":  {Subject: "a", Email: "admin@metallo.lab"},
+		"viewer-tok": {Subject: "v", Email: "viewer@metallo.lab"},
+		"norole-tok": {Subject: "n", Email: "nobody@metallo.lab"},
 	}}
 	a := testAuth(t, verifier)
 	h := a.Middleware(okHandler())
@@ -138,7 +138,7 @@ func TestMiddlewareUIRedirectAndSession(t *testing.T) {
 	}
 
 	// A valid session cookie authenticates the UI request.
-	sealed, err := a.session.seal(session{Subject: "v", Email: "viewer@prospect.lab", Role: RoleViewer, Expiry: time.Now().Add(time.Hour).Unix()})
+	sealed, err := a.session.seal(session{Subject: "v", Email: "viewer@metallo.lab", Role: RoleViewer, Expiry: time.Now().Add(time.Hour).Unix()})
 	if err != nil {
 		t.Fatalf("seal: %v", err)
 	}
@@ -194,7 +194,7 @@ func TestMiddlewareExemptPaths(t *testing.T) {
 }
 
 func TestAuditMiddlewareWrites(t *testing.T) {
-	verifier := fakeVerifier{claims: map[string]*Claims{"admin-tok": {Subject: "a", Email: "admin@prospect.lab"}}}
+	verifier := fakeVerifier{claims: map[string]*Claims{"admin-tok": {Subject: "a", Email: "admin@metallo.lab"}}}
 	a := testAuth(t, verifier)
 	audit := &fakeAuditStore{}
 
@@ -220,7 +220,7 @@ func TestAuditMiddlewareWrites(t *testing.T) {
 		t.Fatalf("POST produced %d audit entries, want 1", audit.count())
 	}
 	e := audit.entries[0]
-	if e.Principal != "admin@prospect.lab" || e.Role != string(RoleAdmin) || e.Method != http.MethodPost || e.Status != http.StatusCreated {
+	if e.Principal != "admin@metallo.lab" || e.Role != string(RoleAdmin) || e.Method != http.MethodPost || e.Status != http.StatusCreated {
 		t.Fatalf("audit entry = %+v, unexpected", e)
 	}
 	if string(e.Detail) != `{"targets":2}` {
@@ -249,20 +249,20 @@ func TestInspectionTokenMiddleware(t *testing.T) {
 
 	// Valid token -> reaches handler with an inspection principal.
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/inspections", nil)
-	req.Header.Set("X-Prospect-Token", "good-token")
+	req.Header.Set("X-Metallo-Token", "good-token")
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusAccepted || !reached {
 		t.Fatalf("valid token: status=%d reached=%v, want 202 reached", rec.Code, reached)
 	}
-	if principal == nil || principal.Role != RoleInspection || principal.Email != "admin@prospect.lab" {
-		t.Fatalf("inspection principal = %+v, want RoleInspection created_by admin@prospect.lab", principal)
+	if principal == nil || principal.Role != RoleInspection || principal.Email != "admin@metallo.lab" {
+		t.Fatalf("inspection principal = %+v, want RoleInspection created_by admin@metallo.lab", principal)
 	}
 
 	// Single-use: the same token is now spent -> 401.
 	reached = false
 	req = httptest.NewRequest(http.MethodPost, "/api/v1/inspections", nil)
-	req.Header.Set("X-Prospect-Token", "good-token")
+	req.Header.Set("X-Metallo-Token", "good-token")
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusUnauthorized || reached {

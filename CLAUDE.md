@@ -1,4 +1,4 @@
-# Prospect (working codename)
+# Metallo
 
 Standalone, discovery-first bare-metal provisioning control plane.
 **Read `docs/` first** — 01 product brief, 02 architecture, 03 roadmap,
@@ -8,12 +8,12 @@ update them when a decision changes.
 ## Hard rules
 
 - Go + server-rendered htmx UI. **No React/Svelte/npm anywhere.** UI assets via go:embed.
-- Single binary (`cmd/prospectd`, `--mode=server|agent|all`); keep `internal/` domain
+- Single binary (`cmd/metallod`, `--mode=server|agent|all`); keep `internal/` domain
   packages cleanly separated (seams = interfaces) so multi-binary delivery stays possible.
 - Dependencies: permissive licenses only (0BSD/MIT/BSD/ISC/Apache-2.0). No GPL/LGPL/AGPL
   in-process. See docs/04 §2. Justify every new dependency.
 - Plain SQL via pgx/sqlc; no ORM. Work queues = Postgres SKIP LOCKED; no broker.
-- Module path `github.com/gianarb/prospect` is a placeholder until naming lands.
+- Module path `github.com/shippingbytes/metallo` is a placeholder until naming lands.
 
 ## Environment
 

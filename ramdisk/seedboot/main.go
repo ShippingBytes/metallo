@@ -1,4 +1,4 @@
-// Command seedboot is the tiny "operating system" that Prospect's
+// Command seedboot is the tiny "operating system" that Metallo's
 // provisioning e2e writes to disk and boots — a cloud-init-compatible first-boot
 // shim, not a general OS. It exists so hack/e2e/provision-e2e.sh can prove, on
 // real UEFI/OVMF hardware-emulation, that:
@@ -36,7 +36,7 @@ import (
 
 func main() {
 	logf := logger()
-	logf("seedboot starting (pid=%d) — Prospect provisioned-OS cloud-init shim", os.Getpid())
+	logf("seedboot starting (pid=%d) — Metallo provisioned-OS cloud-init shim", os.Getpid())
 
 	mountPseudoFS(logf)
 	loadModules(logf)

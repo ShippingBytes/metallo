@@ -9,7 +9,7 @@ import (
 	"golang.org/x/oauth2"
 )
 
-// Claims is the subset of id_token claims Prospect uses: a stable subject, the
+// Claims is the subset of id_token claims Metallo uses: a stable subject, the
 // email (shown in audit + used for lab email→role mapping), and groups (the
 // primary RBAC input).
 type Claims struct {
@@ -84,7 +84,7 @@ func (f oidcOAuthFlow) exchange(ctx context.Context, code, verifier string) (str
 	return raw, nil
 }
 
-// newOIDCProvider discovers the issuer (with a short retry so prospectd can
+// newOIDCProvider discovers the issuer (with a short retry so metallod can
 // start moments before the IdP finishes coming up) and wires the verifier and
 // browser flow.
 func newOIDCProvider(ctx context.Context, cfg Config) (*oidcProvider, error) {

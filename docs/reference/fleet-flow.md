@@ -1,13 +1,13 @@
 # Fleet flow — discovery to provision
 
-A first-time visitor's orientation to what Prospect does with a fleet of
+A first-time visitor's orientation to what Metallo does with a fleet of
 bare-metal hosts. This is the high-level companion to the architecture doc
 (`docs/02-architecture.md`); for detailed grammar and semantics see the
 other `docs/reference/` pages.
 
 ## The loop in one paragraph
 
-Prospect **discovers** hosts through their BMCs, **inspects** them in-band
+Metallo **discovers** hosts through their BMCs, **inspects** them in-band
 for full hardware facts, **places** them against placement rules to pick a
 desired profile, and **provisions** them by writing that profile's disk
 image to the host — then leaves them alone until an operator or a rule

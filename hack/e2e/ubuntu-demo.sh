@@ -22,7 +22,7 @@
 #   image prep (cached)     download ubuntu qcow2 -> qemu-img convert to raw ->
 #                           sha256sum (uncompressed) -> zstd -19 -> http.server
 #   postgres.sh start       throwaway Postgres, reset to a clean db
-#   prospectd --mode=all    reconciler + 2 workers, auth DISABLED (lab)
+#   metallod --mode=all    reconciler + 2 workers, auth DISABLED (lab)
 #   POST /api/v1/scans      the ONE trigger: discover the rack over Redfish
 #     (a) auto-inspect      both hosts boot the inspection ramdisk -> "inspected"
 #     operator config       one profile (Ubuntu image + password cloud-config) +
@@ -48,35 +48,35 @@ DEV_DIR="$(cd "${E2E_DIR}/../dev" && pwd)"
 RAMDISK_DIR="$(cd "${E2E_DIR}/../../ramdisk" && pwd)"
 REPO_ROOT="$(cd "${E2E_DIR}/../.." && pwd)"
 
-NODES="${PROSPECT_UBUNTU_NODES:-2}"
-GUEST_MEM_KIB="${PROSPECT_UBUNTU_MEM_KIB:-2097152}"            # 2 GiB per node
-DISK_GIB="${PROSPECT_E2E_DISK_GIB:-6}"                        # Ubuntu needs headroom
-SSH_BASE_PORT="${PROSPECT_UBUNTU_SSH_PORT:-2222}"             # node i -> 2222+(i-1)
-SSH_USER="${PROSPECT_UBUNTU_SSH_USER:-ubuntu}"
-SSH_PASS="${PROSPECT_UBUNTU_SSH_PASS:-prospect}"
-# Public Ubuntu 24.04 server cloud image (qcow2). Override PROSPECT_UBUNTU_IMAGE
+NODES="${METALLO_UBUNTU_NODES:-2}"
+GUEST_MEM_KIB="${METALLO_UBUNTU_MEM_KIB:-2097152}"            # 2 GiB per node
+DISK_GIB="${METALLO_E2E_DISK_GIB:-6}"                        # Ubuntu needs headroom
+SSH_BASE_PORT="${METALLO_UBUNTU_SSH_PORT:-2222}"             # node i -> 2222+(i-1)
+SSH_USER="${METALLO_UBUNTU_SSH_USER:-ubuntu}"
+SSH_PASS="${METALLO_UBUNTU_SSH_PASS:-metallo}"
+# Public Ubuntu 24.04 server cloud image (qcow2). Override METALLO_UBUNTU_IMAGE
 # to pin a different release/mirror. There is no .raw published, so we convert.
-UBUNTU_IMAGE_URL="${PROSPECT_UBUNTU_IMAGE:-https://cloud-images.ubuntu.com/releases/24.04/release/ubuntu-24.04-server-cloudimg-amd64.img}"
+UBUNTU_IMAGE_URL="${METALLO_UBUNTU_IMAGE:-https://cloud-images.ubuntu.com/releases/24.04/release/ubuntu-24.04-server-cloudimg-amd64.img}"
 UBUNTU_IMAGE_BASENAME="$(basename "${UBUNTU_IMAGE_URL}")"
 # Image artifacts (downloaded qcow2 + converted raw + zstd + sha256) live in a
 # persistent cache, NOT under state/ (which down.sh wipes), so the ~600 MB
 # download + 2.5 GB convert are paid once and reused across runs/demos. Each
-# image variant is keyed by its basename, so overriding PROSPECT_UBUNTU_IMAGE
+# image variant is keyed by its basename, so overriding METALLO_UBUNTU_IMAGE
 # caches separately instead of clobbering.
-CACHE_DIR="${PROSPECT_E2E_CACHE_DIR:-${E2E_DIR}/cache}"
+CACHE_DIR="${METALLO_E2E_CACHE_DIR:-${E2E_DIR}/cache}"
 UBUNTU_IMAGE_STEM="${UBUNTU_IMAGE_BASENAME%.*}"
 
-RECONCILE_INTERVAL="${PROSPECT_UBUNTU_RECONCILE:-8s}"
-INSPECT_TIMEOUT="${PROSPECT_UBUNTU_INSPECT_TIMEOUT:-900}"     # s: scan -> both inspected
-PROVISION_TIMEOUT="${PROSPECT_UBUNTU_PROVISION_TIMEOUT:-2400}" # s: rule -> both provisioned
-SCAN_TIMEOUT="${PROSPECT_UBUNTU_SCAN_TIMEOUT:-60}"            # s: scan completes
-BOOT_TIMEOUT="${PROSPECT_UBUNTU_BOOT_TIMEOUT:-300}"           # s: provisioned -> sshable
+RECONCILE_INTERVAL="${METALLO_UBUNTU_RECONCILE:-8s}"
+INSPECT_TIMEOUT="${METALLO_UBUNTU_INSPECT_TIMEOUT:-900}"     # s: scan -> both inspected
+PROVISION_TIMEOUT="${METALLO_UBUNTU_PROVISION_TIMEOUT:-2400}" # s: rule -> both provisioned
+SCAN_TIMEOUT="${METALLO_UBUNTU_SCAN_TIMEOUT:-60}"            # s: scan completes
+BOOT_TIMEOUT="${METALLO_UBUNTU_BOOT_TIMEOUT:-300}"           # s: provisioned -> sshable
 
 PGPORT=5433
-PGDATABASE=prospect
+PGDATABASE=metallo
 DB_URL="postgres://127.0.0.1:${PGPORT}/${PGDATABASE}?sslmode=disable"
 
-PROSPECTD_DIR=""; PROSPECTD_PID=""; PROSPECTD_LOG=""; BASE=""
+METALLOD_DIR=""; METALLOD_PID=""; METALLOD_LOG=""; BASE=""
 IMGHTTP_PID=""
 PASS=0; FAIL=0; RESULTS=()
 record() { # record <PASS|FAIL> <name> [detail]
@@ -88,9 +88,9 @@ record() { # record <PASS|FAIL> <name> [detail]
 
 cleanup() {
   set +e
-  if [ -n "${PROSPECTD_PID}" ] && kill -0 "${PROSPECTD_PID}" >/dev/null 2>&1; then
-    kill "${PROSPECTD_PID}" 2>/dev/null; wait "${PROSPECTD_PID}" 2>/dev/null
-    log "stopped prospectd (pid ${PROSPECTD_PID})"
+  if [ -n "${METALLOD_PID}" ] && kill -0 "${METALLOD_PID}" >/dev/null 2>&1; then
+    kill "${METALLOD_PID}" 2>/dev/null; wait "${METALLOD_PID}" 2>/dev/null
+    log "stopped metallod (pid ${METALLOD_PID})"
   fi
   [ -n "${IMGHTTP_PID}" ] && kill "${IMGHTTP_PID}" 2>/dev/null
   "${DEV_DIR}/postgres.sh" stop >/dev/null 2>&1 && log "stopped postgres"
@@ -107,16 +107,16 @@ api() { curl -sS "$@"; } # auth disabled: no bearer needed
 
 # --- 0. lab: two fat nodes, each redefined for ramdisk boot + ssh hostfwd --------
 log "bringing up virtual rack (${NODES} nodes, ${DISK_GIB} GiB disks)"
-PROSPECT_E2E_DISK_GIB="${DISK_GIB}" "${E2E_DIR}/up.sh" "${NODES}" >/dev/null 2>&1 \
-  || die "lab up failed (run PROSPECT_E2E_DISK_GIB=${DISK_GIB} hack/e2e/up.sh ${NODES} to see why)"
-PROSPECTD_DIR="${STATE_DIR}/prospectd"
-PROSPECTD_LOG="${PROSPECTD_DIR}/prospectd.log"
-mkdir -p "${PROSPECTD_DIR}" "${STATE_DIR}/log"
+METALLO_E2E_DISK_GIB="${DISK_GIB}" "${E2E_DIR}/up.sh" "${NODES}" >/dev/null 2>&1 \
+  || die "lab up failed (run METALLO_E2E_DISK_GIB=${DISK_GIB} hack/e2e/up.sh ${NODES} to see why)"
+METALLOD_DIR="${STATE_DIR}/metallod"
+METALLOD_LOG="${METALLOD_DIR}/metallod.log"
+mkdir -p "${METALLOD_DIR}" "${STATE_DIR}/log"
 
 redefine_node() { # redefine_node <name>
   local node="$1" console="${STATE_DIR}/console-$1.log"
   local idx ssh_port mac
-  # Index comes from the node name (prospect-node-3 -> 3), NOT from
+  # Index comes from the node name (metallo-node-3 -> 3), NOT from
   # lab_domains() order, so the MAC mirrors what up.sh assigned and the ssh
   # port is stable per node regardless of virsh list order.
   idx="${node##*-}"
@@ -239,7 +239,7 @@ curl -sf -o /dev/null "http://127.0.0.1:${IMG_PORT}/${UBUNTU_IMAGE_STEM}.raw.zst
   || die "image server not answering (see ${STATE_DIR}/log/image-http.log)"
 log "serving OS image at ${IMAGE_URL}"
 
-# --- postgres (clean) + prospectd (reconciler + engine) -------------------------
+# --- postgres (clean) + metallod (reconciler + engine) -------------------------
 log "starting postgres"
 "${DEV_DIR}/postgres.sh" start >/dev/null 2>&1 || die "postgres start failed"
 log "resetting database ${PGDATABASE}"
@@ -247,15 +247,15 @@ psql -h 127.0.0.1 -p "${PGPORT}" -d postgres -v ON_ERROR_STOP=1 \
   -c "DROP DATABASE IF EXISTS ${PGDATABASE} WITH (FORCE);" >/dev/null || die "dropping db failed"
 createdb -h 127.0.0.1 -p "${PGPORT}" "${PGDATABASE}" || die "creating db failed"
 
-log "building prospectd"
-( cd "${REPO_ROOT}" && GOTOOLCHAIN=local go build -o "${PROSPECTD_DIR}/prospectd" ./cmd/prospectd ) \
-  || die "prospectd build failed"
+log "building metallod"
+( cd "${REPO_ROOT}" && GOTOOLCHAIN=local go build -o "${METALLOD_DIR}/metallod" ./cmd/metallod ) \
+  || die "metallod build failed"
 
 PORT="$(free_port)"
 BASE="http://127.0.0.1:${PORT}"
-log "starting prospectd on ${BASE} (--mode=all, auth DISABLED, reconciler+engine on)"
-PROSPECT_DB_URL="${DB_URL}" \
-  "${PROSPECTD_DIR}/prospectd" \
+log "starting metallod on ${BASE} (--mode=all, auth DISABLED, reconciler+engine on)"
+METALLO_DB_URL="${DB_URL}" \
+  "${METALLOD_DIR}/metallod" \
   --mode=all --listen "127.0.0.1:${PORT}" --log-level info --auth=disabled \
   --reconcile-interval "${RECONCILE_INTERVAL}" --action-workers 2 \
   --bmc-user "${BMC_USER}" --bmc-pass "${BMC_PASS}" \
@@ -263,15 +263,15 @@ PROSPECT_DB_URL="${DB_URL}" \
   --ramdisk-build-script "${RAMDISK_DIR}/build-iso.sh" \
   --action-work-dir "${STATE_DIR}/actions" \
   --inspect-timeout 12m --provision-timeout 30m --action-ttl 1h \
-  >"${PROSPECTD_LOG}" 2>&1 &
-PROSPECTD_PID=$!
+  >"${METALLOD_LOG}" 2>&1 &
+METALLOD_PID=$!
 for _ in $(seq 1 60); do
   curl -sf -o /dev/null "${BASE}/healthz" 2>/dev/null && break
-  kill -0 "${PROSPECTD_PID}" 2>/dev/null || die "prospectd exited early (see ${PROSPECTD_LOG})"
+  kill -0 "${METALLOD_PID}" 2>/dev/null || die "metallod exited early (see ${METALLOD_LOG})"
   sleep 0.25
 done
-curl -sf -o /dev/null "${BASE}/healthz" 2>/dev/null || die "prospectd not answering (see ${PROSPECTD_LOG})"
-log "prospectd healthy (pid ${PROSPECTD_PID})"
+curl -sf -o /dev/null "${BASE}/healthz" 2>/dev/null || die "metallod not answering (see ${METALLOD_LOG})"
+log "metallod healthy (pid ${METALLOD_PID})"
 
 # --- helpers -------------------------------------------------------------------
 host_ids()    { api "${BASE}/api/v1/hosts" | jq -r '.[].id'; }
@@ -367,7 +367,7 @@ if poll "${PROVISION_TIMEOUT}" "both hosts provisioned" all_provisioned; then
 else
   prov="$(count_hosts_where '.state == "provisioned"')"
   failed="$(count_hosts_where '.state == "failed"')"
-  record FAIL "Fleet provisioned by the reconciler" "provisioned=${prov} failed=${failed} of ${NODES} (see ${PROSPECTD_LOG})"
+  record FAIL "Fleet provisioned by the reconciler" "provisioned=${prov} failed=${failed} of ${NODES} (see ${METALLOD_LOG})"
 fi
 
 # --- 5. end state: ssh into the provisioned nodes --------------------------------
@@ -421,12 +421,12 @@ cat <<EOF
 >>>
 >>>   UI:        ${BASE}/
 >>>   Redfish:   ${REDFISH}
->>>   Log:       ${PROSPECTD_LOG}
->>>   Console:   ${STATE_DIR}/console-prospect-node-*.log
+>>>   Log:       ${METALLOD_LOG}
+>>>   Console:   ${STATE_DIR}/console-metallo-node-*.log
 >>>
->>> Ctrl-C tears down prospectd + the image server + the lab.
+>>> Ctrl-C tears down metallod + the image server + the lab.
 EOF
 
-# Keep prospectd + the image server up so the nodes stay booted and sshable;
+# Keep metallod + the image server up so the nodes stay booted and sshable;
 # Ctrl-C runs the cleanup trap. (Matches demo.sh's hand-off `wait`.)
-wait "${PROSPECTD_PID}"
+wait "${METALLOD_PID}"

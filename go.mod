@@ -1,4 +1,4 @@
-module github.com/gianarb/prospect
+module github.com/shippingbytes/metallo
 
 go 1.26.0
 

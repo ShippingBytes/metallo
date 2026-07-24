@@ -1,4 +1,4 @@
-# Prospect — Architecture Specification
+# Metallo — Architecture Specification
 
 Status: draft v0.1 — decisions here are "strong defaults", revisit at phase
 boundaries. Companion docs: `01-product-brief.md` (why), `03-roadmap.md` (when).
@@ -9,13 +9,13 @@ One Go binary, two modes (Nomad-style server/client):
 
 ```
                     ┌────────────────────────────┐
-   operators ──OIDC─▶  prospectd --mode=server   │
+   operators ──OIDC─▶  metallod --mode=server   │
    API/CLI/UI ─REST─▶  (control plane)           │──── Postgres
                     └────────────┬───────────────┘
                                  │ mTLS, outbound from agent
               ┌──────────────────┼──────────────────┐
       ┌───────▼───────┐  ┌───────▼───────┐  ┌───────▼───────┐
-      │ prospectd     │  │ prospectd     │  │ prospectd     │
+      │ metallod     │  │ metallod     │  │ metallod     │
       │ --mode=agent  │  │ --mode=agent  │  │ --mode=agent  │
       │ (site/pod A)  │  │ (site/pod B)  │  │ (site/pod C)  │
       └───┬───────────┘  └───────────────┘  └───────────────┘
@@ -154,7 +154,7 @@ path exists because virtual media is broken on a meaningful share of real BMCs.
 
 ## 4b. Artifact distribution: OCI everywhere
 
-Every artifact Prospect moves is an **OCI artifact in a standard registry** —
+Every artifact Metallo moves is an **OCI artifact in a standard registry** —
 the org's existing Harbor/ECR/GHCR/registry:
 
 - **OS images** — aligned with the bootc / "bootable containers" direction;

@@ -5,7 +5,7 @@ import (
 	"flag"
 	"io"
 
-	"github.com/gianarb/prospect/internal/version"
+	"github.com/shippingbytes/metallo/internal/version"
 )
 
 // clientVersion is the CLI's own build identity, reported alongside the
@@ -15,7 +15,7 @@ type clientVersion struct {
 	Commit  string `json:"commit"`
 }
 
-// runVersion implements `prospectctl version`: prints the CLI's own build
+// runVersion implements `metalloctl version`: prints the CLI's own build
 // version, then GET /version from the server (best-effort — a transport
 // failure there is still reported as an API/transport error via the usual
 // exit code, since an operator asking for versions almost always wants to
@@ -23,10 +23,10 @@ type clientVersion struct {
 func runVersion(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("version", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	server := fs.String("server", envOr("PROSPECT_SERVER", defaultServer), "prospectd server URL (env PROSPECT_SERVER)")
+	server := fs.String("server", envOr("METALLO_SERVER", defaultServer), "metallod server URL (env METALLO_SERVER)")
 	asJSON := fs.Bool("json", false, "emit client+server version as JSON")
 	fs.Usage = func() {
-		fprintf(stderr, "Usage: prospectctl version [--server URL] [--json]\n\n")
+		fprintf(stderr, "Usage: metalloctl version [--server URL] [--json]\n\n")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -48,9 +48,9 @@ func runVersion(args []string, stdout, stderr io.Writer) error {
 		// is unreachable — print it before checking err so an operator
 		// still gets that half of the answer.
 		tw := newTabwriter(stdout)
-		fprintf(tw, "prospectctl:\t%s (%s)\n", client.Version, client.Commit)
+		fprintf(tw, "metalloctl:\t%s (%s)\n", client.Version, client.Commit)
 		if err == nil {
-			fprintf(tw, "prospectd:\t%s (%s, mode=%s)\n", serverVersion.Version, serverVersion.Commit, serverVersion.Mode)
+			fprintf(tw, "metallod:\t%s (%s, mode=%s)\n", serverVersion.Version, serverVersion.Commit, serverVersion.Mode)
 		}
 		_ = tw.Flush()
 	}

@@ -13,10 +13,10 @@ import (
 	"time"
 )
 
-// runHosts dispatches `prospectctl hosts <subcommand>`.
+// runHosts dispatches `metalloctl hosts <subcommand>`.
 func runHosts(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
-		fprintf(stderr, "Usage: prospectctl hosts <list|get|inspect> [args]\n")
+		fprintf(stderr, "Usage: metalloctl hosts <list|get|inspect> [args]\n")
 		return newUsageError("hosts: subcommand required (list|get|inspect)")
 	}
 	switch args[0] {
@@ -34,10 +34,10 @@ func runHosts(args []string, stdout, stderr io.Writer) error {
 func runHostsList(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("hosts list", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	server := fs.String("server", envOr("PROSPECT_SERVER", defaultServer), "prospectd server URL (env PROSPECT_SERVER)")
+	server := fs.String("server", envOr("METALLO_SERVER", defaultServer), "metallod server URL (env METALLO_SERVER)")
 	asJSON := fs.Bool("json", false, "emit full host records as JSON")
 	fs.Usage = func() {
-		fprintf(stderr, "Usage: prospectctl hosts list [--server URL] [--json]\n\n")
+		fprintf(stderr, "Usage: metalloctl hosts list [--server URL] [--json]\n\n")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -82,11 +82,11 @@ func writeHostsTable(w io.Writer, hosts []Host) {
 func runHostsGet(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("hosts get", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	server := fs.String("server", envOr("PROSPECT_SERVER", defaultServer), "prospectd server URL (env PROSPECT_SERVER)")
+	server := fs.String("server", envOr("METALLO_SERVER", defaultServer), "metallod server URL (env METALLO_SERVER)")
 	asJSON := fs.Bool("json", false, "emit the full host record as JSON")
 	withSnapshots := fs.Bool("snapshots", false, "also list hardware snapshots for this host")
 	fs.Usage = func() {
-		fprintf(stderr, "Usage: prospectctl hosts get <id> [--server URL] [--json] [--snapshots]\n\n")
+		fprintf(stderr, "Usage: metalloctl hosts get <id> [--server URL] [--json] [--snapshots]\n\n")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -195,10 +195,10 @@ func timePtrStr(t *time.Time) string {
 	return t.Format(time.RFC3339)
 }
 
-// runHostsInspect implements `prospectctl hosts inspect <id>` — the one-command
+// runHostsInspect implements `metalloctl hosts inspect <id>` — the one-command
 // way to deep-inspect a host. It enqueues an inspect action via
 // POST /api/v1/hosts/{id}/actions; the server-side action engine then mints
-// the inspection token, builds the ramdisk ISO, serves it from prospectd's own
+// the inspection token, builds the ramdisk ISO, serves it from metallod's own
 // /boot/ handler, and drives the BMC's virtual-media boot — so the operator
 // never runs build-iso.sh or a side-channel HTTP server (the old quickstart
 // dance). With --wait it polls the action to a terminal status and prints the
@@ -206,13 +206,13 @@ func timePtrStr(t *time.Time) string {
 func runHostsInspect(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("hosts inspect", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	server := fs.String("server", envOr("PROSPECT_SERVER", defaultServer), "prospectd server URL (env PROSPECT_SERVER)")
+	server := fs.String("server", envOr("METALLO_SERVER", defaultServer), "metallod server URL (env METALLO_SERVER)")
 	asJSON := fs.Bool("json", false, "emit the final action record as JSON")
 	wait := fs.Bool("wait", false, "poll until the action reaches a terminal status before exiting")
 	pollInterval := fs.Duration("poll-interval", 2*time.Second, "--wait poll interval")
 	timeout := fs.Duration("timeout", 25*time.Minute, "--wait overall timeout (an inspect boot can take minutes)")
 	fs.Usage = func() {
-		fprintf(stderr, "Usage: prospectctl hosts inspect <id> [--wait] [--server URL] [--json]\n\n")
+		fprintf(stderr, "Usage: metalloctl hosts inspect <id> [--wait] [--server URL] [--json]\n\n")
 		fs.PrintDefaults()
 	}
 	// Allow the host id before the flags (e.g. `hosts inspect <id> --wait`),

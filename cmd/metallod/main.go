@@ -1,4 +1,4 @@
-// Command prospectd is the single Prospect binary, runnable as the control
+// Command metallod is the single Metallo binary, runnable as the control
 // plane (--mode=server), an agent adjacent to a management network
 // (--mode=agent), or both in one process for small deployments
 // (--mode=all, the default). See docs/02-architecture.md §1 (Deployment
@@ -19,15 +19,15 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/gianarb/prospect/internal/actions"
-	"github.com/gianarb/prospect/internal/api"
-	"github.com/gianarb/prospect/internal/auth"
-	"github.com/gianarb/prospect/internal/discovery"
-	"github.com/gianarb/prospect/internal/inventory"
-	"github.com/gianarb/prospect/internal/observability"
-	"github.com/gianarb/prospect/internal/store"
-	"github.com/gianarb/prospect/internal/ui"
-	"github.com/gianarb/prospect/internal/version"
+	"github.com/shippingbytes/metallo/internal/actions"
+	"github.com/shippingbytes/metallo/internal/api"
+	"github.com/shippingbytes/metallo/internal/auth"
+	"github.com/shippingbytes/metallo/internal/discovery"
+	"github.com/shippingbytes/metallo/internal/inventory"
+	"github.com/shippingbytes/metallo/internal/observability"
+	"github.com/shippingbytes/metallo/internal/store"
+	"github.com/shippingbytes/metallo/internal/ui"
+	"github.com/shippingbytes/metallo/internal/version"
 )
 
 // modeNeedsStore reports whether a mode runs the control plane and therefore
@@ -103,7 +103,7 @@ func main() {
 	// a leading flag) is given, preserving existing behavior.
 	if len(args) > 0 && args[0] == "scan" {
 		if err := runScan(args[1:], os.Stdout, os.Stderr); err != nil {
-			fmt.Fprintln(os.Stderr, "prospectd scan:", err)
+			fmt.Fprintln(os.Stderr, "metallod scan:", err)
 			os.Exit(1)
 		}
 		return
@@ -111,64 +111,64 @@ func main() {
 
 	if len(args) > 0 && args[0] == "inspect" {
 		if err := runInspect(args[1:], os.Stdout, os.Stderr); err != nil {
-			fmt.Fprintln(os.Stderr, "prospectd inspect:", err)
+			fmt.Fprintln(os.Stderr, "metallod inspect:", err)
 			os.Exit(1)
 		}
 		return
 	}
 
 	if err := run(args, os.Stdout); err != nil {
-		fmt.Fprintln(os.Stderr, "prospectd:", err)
+		fmt.Fprintln(os.Stderr, "metallod:", err)
 		os.Exit(1)
 	}
 }
 
 func run(args []string, stdout *os.File) error {
-	fs := flag.NewFlagSet("prospectd", flag.ContinueOnError)
+	fs := flag.NewFlagSet("metallod", flag.ContinueOnError)
 	mode := fs.String("mode", "all", "operating mode: server|agent|all")
 	listen := fs.String("listen", ":8420", "HTTP listen address")
 	logLevel := fs.String("log-level", "info", "log level: debug|info|warn|error")
-	dbURL := fs.String("db-url", envOr("PROSPECT_DB_URL", store.DefaultDSN),
-		"Postgres connection URL (env PROSPECT_DB_URL)")
+	dbURL := fs.String("db-url", envOr("METALLO_DB_URL", store.DefaultDSN),
+		"Postgres connection URL (env METALLO_DB_URL)")
 	scanTimeout := fs.Duration("scan-timeout", discovery.DefaultTimeout, "per-probe scan timeout")
 
 	// --- auth (docs/02-architecture.md §6): OIDC RP, enabled by default ---
-	authMode := fs.String("auth", envOr("PROSPECT_AUTH", "enabled"),
-		"authentication: enabled|disabled (env PROSPECT_AUTH). disabled = everyone is an anonymous admin (lab only)")
-	oidcIssuer := fs.String("oidc-issuer", envOr("PROSPECT_OIDC_ISSUER", ""),
-		"OIDC issuer URL (env PROSPECT_OIDC_ISSUER); required when auth is enabled")
-	oidcClientID := fs.String("oidc-client-id", envOr("PROSPECT_OIDC_CLIENT_ID", "prospect-ui"),
-		"OIDC public client id (env PROSPECT_OIDC_CLIENT_ID)")
-	oidcClientSecret := fs.String("oidc-client-secret", envOr("PROSPECT_OIDC_CLIENT_SECRET", ""),
-		"OIDC client secret (env PROSPECT_OIDC_CLIENT_SECRET); empty for a public PKCE client")
-	oidcRedirectURL := fs.String("oidc-redirect-url", envOr("PROSPECT_OIDC_REDIRECT_URL", ""),
-		"OIDC callback URL (env PROSPECT_OIDC_REDIRECT_URL); defaults to http://<listen>/callback")
-	adminGroup := fs.String("auth-admin-group", envOr("PROSPECT_AUTH_ADMIN_GROUP", "prospect-admins"),
-		"OIDC group mapped to the admin role (env PROSPECT_AUTH_ADMIN_GROUP)")
-	viewerGroup := fs.String("auth-viewer-group", envOr("PROSPECT_AUTH_VIEWER_GROUP", "prospect-viewers"),
-		"OIDC group mapped to the viewer role (env PROSPECT_AUTH_VIEWER_GROUP)")
-	adminEmails := fs.String("auth-admin-email", envOr("PROSPECT_AUTH_ADMIN_EMAIL", ""),
-		"comma-separated emails mapped to admin (env PROSPECT_AUTH_ADMIN_EMAIL); for IdPs whose users carry no groups (e.g. dex static passwords)")
-	viewerEmails := fs.String("auth-viewer-email", envOr("PROSPECT_AUTH_VIEWER_EMAIL", ""),
-		"comma-separated emails mapped to viewer (env PROSPECT_AUTH_VIEWER_EMAIL)")
-	secureCookies := fs.Bool("auth-secure-cookies", envOr("PROSPECT_AUTH_SECURE_COOKIES", "") == "true",
-		"set Secure on session cookies (env PROSPECT_AUTH_SECURE_COOKIES=true); enable behind TLS")
+	authMode := fs.String("auth", envOr("METALLO_AUTH", "enabled"),
+		"authentication: enabled|disabled (env METALLO_AUTH). disabled = everyone is an anonymous admin (lab only)")
+	oidcIssuer := fs.String("oidc-issuer", envOr("METALLO_OIDC_ISSUER", ""),
+		"OIDC issuer URL (env METALLO_OIDC_ISSUER); required when auth is enabled")
+	oidcClientID := fs.String("oidc-client-id", envOr("METALLO_OIDC_CLIENT_ID", "metallo-ui"),
+		"OIDC public client id (env METALLO_OIDC_CLIENT_ID)")
+	oidcClientSecret := fs.String("oidc-client-secret", envOr("METALLO_OIDC_CLIENT_SECRET", ""),
+		"OIDC client secret (env METALLO_OIDC_CLIENT_SECRET); empty for a public PKCE client")
+	oidcRedirectURL := fs.String("oidc-redirect-url", envOr("METALLO_OIDC_REDIRECT_URL", ""),
+		"OIDC callback URL (env METALLO_OIDC_REDIRECT_URL); defaults to http://<listen>/callback")
+	adminGroup := fs.String("auth-admin-group", envOr("METALLO_AUTH_ADMIN_GROUP", "metallo-admins"),
+		"OIDC group mapped to the admin role (env METALLO_AUTH_ADMIN_GROUP)")
+	viewerGroup := fs.String("auth-viewer-group", envOr("METALLO_AUTH_VIEWER_GROUP", "metallo-viewers"),
+		"OIDC group mapped to the viewer role (env METALLO_AUTH_VIEWER_GROUP)")
+	adminEmails := fs.String("auth-admin-email", envOr("METALLO_AUTH_ADMIN_EMAIL", ""),
+		"comma-separated emails mapped to admin (env METALLO_AUTH_ADMIN_EMAIL); for IdPs whose users carry no groups (e.g. dex static passwords)")
+	viewerEmails := fs.String("auth-viewer-email", envOr("METALLO_AUTH_VIEWER_EMAIL", ""),
+		"comma-separated emails mapped to viewer (env METALLO_AUTH_VIEWER_EMAIL)")
+	secureCookies := fs.Bool("auth-secure-cookies", envOr("METALLO_AUTH_SECURE_COOKIES", "") == "true",
+		"set Secure on session cookies (env METALLO_AUTH_SECURE_COOKIES=true); enable behind TLS")
 
 	// --- Phase 3: reconciler + action engine (docs/03-roadmap.md Phase 3) ---
 	reconcileInterval := fs.Duration("reconcile-interval", 30*time.Second,
 		"reconciler tick interval (server mode)")
-	autoInspect := fs.Bool("auto-inspect", envOr("PROSPECT_AUTO_INSPECT", "true") != "false",
-		"automatically boot discovered hosts into the inspection ramdisk (env PROSPECT_AUTO_INSPECT=false to disable)")
+	autoInspect := fs.Bool("auto-inspect", envOr("METALLO_AUTO_INSPECT", "true") != "false",
+		"automatically boot discovered hosts into the inspection ramdisk (env METALLO_AUTO_INSPECT=false to disable)")
 	engineWorkers := fs.Int("action-workers", 2, "concurrent action-engine workers")
-	bmcUser := fs.String("bmc-user", envOr("PROSPECT_BMC_USER", ""),
-		"BMC username the action engine authenticates with (env PROSPECT_BMC_USER); interim single credential set until BMCCredential sets land")
-	bmcPass := fs.String("bmc-pass", envOr("PROSPECT_BMC_PASS", ""),
-		"BMC password for --bmc-user (env PROSPECT_BMC_PASS)")
-	externalURL := fs.String("external-url", envOr("PROSPECT_EXTERNAL_URL", ""),
+	bmcUser := fs.String("bmc-user", envOr("METALLO_BMC_USER", ""),
+		"BMC username the action engine authenticates with (env METALLO_BMC_USER); interim single credential set until BMCCredential sets land")
+	bmcPass := fs.String("bmc-pass", envOr("METALLO_BMC_PASS", ""),
+		"BMC password for --bmc-user (env METALLO_BMC_PASS)")
+	externalURL := fs.String("external-url", envOr("METALLO_EXTERNAL_URL", ""),
 		"control-plane base URL as provisioning GUESTS reach it, baked into boot media (e.g. http://10.0.2.2:8420 in the QEMU lab)")
-	localURL := fs.String("local-url", envOr("PROSPECT_LOCAL_URL", ""),
+	localURL := fs.String("local-url", envOr("METALLO_LOCAL_URL", ""),
 		"base URL BMCs fetch boot ISOs from (defaults to --external-url)")
-	buildScript := fs.String("ramdisk-build-script", envOr("PROSPECT_RAMDISK_BUILD_SCRIPT", "ramdisk/build-iso.sh"),
+	buildScript := fs.String("ramdisk-build-script", envOr("METALLO_RAMDISK_BUILD_SCRIPT", "ramdisk/build-iso.sh"),
 		"path to the boot-ISO builder script (interim until the ramdisk ships as an OCI artifact — docs/02 §4b)")
 	engineWorkDir := fs.String("action-work-dir", "", "scratch dir for built ISOs and seed tars (default: under the OS temp dir)")
 	inspectTimeout := fs.Duration("inspect-timeout", 20*time.Minute, "inspect action: boot-to-manifest timeout")
@@ -189,7 +189,7 @@ func run(args []string, stdout *os.File) error {
 	}
 	authDisabled := *authMode == "disabled"
 	if !authDisabled && *oidcIssuer == "" && modeNeedsStore(*mode) {
-		return fmt.Errorf("auth is enabled but --oidc-issuer is unset: set --oidc-issuer/PROSPECT_OIDC_ISSUER, or pass --auth=disabled for a lab")
+		return fmt.Errorf("auth is enabled but --oidc-issuer is unset: set --oidc-issuer/METALLO_OIDC_ISSUER, or pass --auth=disabled for a lab")
 	}
 
 	level, err := parseLogLevel(*logLevel)
@@ -202,7 +202,7 @@ func run(args []string, stdout *os.File) error {
 	}))
 	slog.SetDefault(logger)
 
-	logger.Info("starting prospectd",
+	logger.Info("starting metallod",
 		slog.String("mode", *mode),
 		slog.String("listen", *listen),
 		slog.String("version", version.Version),
@@ -239,7 +239,7 @@ func run(args []string, stdout *os.File) error {
 		// network I/O happens here either way, so this never blocks startup.
 		obsCtx, obsCancel := context.WithTimeout(context.Background(), 10*time.Second)
 		p, err := observability.Setup(obsCtx, observability.Config{
-			ServiceName: "prospectd",
+			ServiceName: "metallod",
 			Version:     version.Version,
 		})
 		obsCancel()
@@ -265,7 +265,7 @@ func run(args []string, stdout *os.File) error {
 		st, err := store.New(startupCtx, *dbURL)
 		cancel()
 		if err != nil {
-			return fmt.Errorf("connecting to Postgres at %s: %w (start one with hack/dev/postgres.sh start, or set --db-url/PROSPECT_DB_URL)",
+			return fmt.Errorf("connecting to Postgres at %s: %w (start one with hack/dev/postgres.sh start, or set --db-url/METALLO_DB_URL)",
 				redactDSN(*dbURL), err)
 		}
 		defer st.Close()
@@ -277,7 +277,7 @@ func run(args []string, stdout *os.File) error {
 		cfg.Runner = &scanRunner{inv: inv, logger: logger, timeout: *scanTimeout, metrics: obs.Metrics}
 		cfg.UI = ui.Handler(cfg)
 
-		// prospect_hosts_by_state (docs/02-architecture.md §7): backed by
+		// metallo_hosts_by_state (docs/02-architecture.md §7): backed by
 		// store.CountHostsByState, a COUNT(*)...GROUP BY state — cheap enough
 		// to run on every Prometheus scrape.
 		if _, err := obs.RegisterHostsByState(func() map[string]int {
@@ -330,7 +330,7 @@ func run(args []string, stdout *os.File) error {
 				ViewerEmails: splitCSV(*viewerEmails),
 			},
 			AdminPaths:    []string{"/api/v1/audit"},
-			SessionKey:    os.Getenv("PROSPECT_SESSION_KEY"),
+			SessionKey:    os.Getenv("METALLO_SESSION_KEY"),
 			SecureCookies: *secureCookies,
 			Logger:        logger,
 		})
@@ -359,7 +359,7 @@ func run(args []string, stdout *os.File) error {
 	// collector. Agent-only mode (obs == nil) serves the router unwrapped.
 	finalHandler := handler
 	if obs != nil {
-		finalHandler = obs.HTTPMiddleware(handler, "prospectd.api")
+		finalHandler = obs.HTTPMiddleware(handler, "metallod.api")
 
 		mux := http.NewServeMux()
 		mux.Handle("/metrics", obs.MetricsHandler())
@@ -413,7 +413,7 @@ func run(args []string, stdout *os.File) error {
 		return fmt.Errorf("graceful shutdown: %w", err)
 	}
 
-	logger.Info("prospectd stopped")
+	logger.Info("metallod stopped")
 	return nil
 }
 

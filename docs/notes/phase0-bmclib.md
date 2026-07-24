@@ -10,7 +10,7 @@ Libraries: `github.com/bmc-toolbox/bmclib/v2 v2.3.5` (Apache-2.0),
 `github.com/stmcginnis/gofish` (BSD-3). Both exercised in code:
 `internal/bmc/gofish.go` (the scanner's data path) and
 `internal/bmc/bmclib_eval.go` (`EvaluateBMClib`, runnable via
-`prospectd scan --bmclib`).
+`metallod scan --bmclib`).
 
 > **Post-verdict (same day):** the bmclib dependency was removed from the tree
 > after the evaluation — beyond the verdict below, it also pulled MPL-2.0
@@ -53,7 +53,7 @@ Libraries: `github.com/bmc-toolbox/bmclib/v2 v2.3.5` (Apache-2.0),
 
 ## What bmclib needed to even reach sushy (workarounds, all required)
 
-Verbatim from `prospectd scan --targets 127.0.0.1:8000 --cred admin:prospect0 --bmclib`:
+Verbatim from `metallod scan --targets 127.0.0.1:8000 --cred admin:metallo0 --bmclib`:
 
 1. **HTTP scheme.** bmclib's redfish wrapper defaults *every* host to `https`
    and exposes **no scheme option**. Reaching sushy's plain-HTTP endpoint means

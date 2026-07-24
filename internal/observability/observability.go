@@ -31,7 +31,7 @@ const otlpEndpointEnvVar = "OTEL_EXPORTER_OTLP_ENDPOINT"
 // for local dev and tests.
 type Config struct {
 	// ServiceName identifies this process in traces/metrics resource
-	// attributes (e.g. "prospectd"). Required.
+	// attributes (e.g. "metallod"). Required.
 	ServiceName string
 	// Version is the build version reported in resource attributes
 	// (internal/version.Version). Optional.
@@ -91,7 +91,7 @@ func Setup(ctx context.Context, cfg Config) (*Providers, error) {
 
 	meterName := cfg.ServiceName
 	if meterName == "" {
-		meterName = "prospect"
+		meterName = "metallo"
 	}
 
 	metrics, err := newAppMetrics(mp.Meter(meterName))
@@ -167,7 +167,7 @@ func (p *Providers) MetricsHandler() http.Handler {
 
 // HTTPMiddleware wraps next with otelhttp instrumentation, creating a
 // server span for every request using p.TracerProvider. Spans are named
-// "operation METHOD path" (e.g. "prospectd.api GET /api/v1/hosts") so a
+// "operation METHOD path" (e.g. "metallod.api GET /api/v1/hosts") so a
 // single operation label (e.g. the mount point or binary name) still lets
 // individual routes stay distinguishable in a trace backend.
 func (p *Providers) HTTPMiddleware(next http.Handler, operation string) http.Handler {

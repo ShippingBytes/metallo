@@ -10,13 +10,13 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	"github.com/gianarb/prospect/internal/actions"
-	"github.com/gianarb/prospect/internal/store"
+	"github.com/shippingbytes/metallo/internal/actions"
+	"github.com/shippingbytes/metallo/internal/store"
 )
 
 // provisionReport is the in-guest status report of
 // docs/notes/provisioning-contract.md (BINDING) — the schema the ramdisk
-// agent POSTs to prospect.report. Field names match the contract exactly.
+// agent POSTs to metallo.report. Field names match the contract exactly.
 type provisionReport struct {
 	SchemaVersion int    `json:"schema_version"`
 	SystemUUID    string `json:"system_uuid"`
@@ -31,9 +31,9 @@ type provisionReport struct {
 }
 
 // provisionReportHandler handles POST /api/v1/provisions/{id}/status — the
-// real receiver behind the contract's prospect.report URL (previously
+// real receiver behind the contract's metallo.report URL (previously
 // played by hack/e2e/provision_stub.py). Authentication is the per-action
-// boot token in X-Prospect-Token, validated against the hash stored on the
+// boot token in X-Metallo-Token, validated against the hash stored on the
 // action row: multi-use for the lifetime of the action (one provision emits
 // start -> steps -> terminal), independent of OIDC (the ramdisk has no user
 // identity). Each accepted report is appended to the action's step log as
@@ -56,9 +56,9 @@ func provisionReportHandler(cfg Config) http.HandlerFunc {
 			return
 		}
 
-		token := strings.TrimSpace(r.Header.Get("X-Prospect-Token"))
+		token := strings.TrimSpace(r.Header.Get("X-Metallo-Token"))
 		if token == "" {
-			writeError(w, http.StatusUnauthorized, "provisioning token required (X-Prospect-Token)")
+			writeError(w, http.StatusUnauthorized, "provisioning token required (X-Metallo-Token)")
 			return
 		}
 		action, err := cfg.Store.AuthenticateAction(r.Context(), actionID, token)

@@ -50,13 +50,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 
 	if err != nil {
-		fprintf(stderr, "prospectctl: %v\n", err)
+		fprintf(stderr, "metalloctl: %v\n", err)
 	}
 	return exitCodeFor(err)
 }
 
 func printTopUsage(w io.Writer) {
-	fprintln(w, `Usage: prospectctl <command> [args]
+	fprintln(w, `Usage: metalloctl <command> [args]
 
 Commands:
   hosts list                  list hosts
@@ -75,12 +75,12 @@ Commands:
   version                      show client and server version
   healthz                      check server liveness
 
-Global flags (every subcommand): --server URL (env PROSPECT_SERVER, default `+defaultServer+`), --json.
-Auth: set env PROSPECT_TOKEN to send it as a bearer token.`)
+Global flags (every subcommand): --server URL (env METALLO_SERVER, default `+defaultServer+`), --json.
+Auth: set env METALLO_TOKEN to send it as a bearer token.`)
 }
 
 // newClient builds a Client for --server, reading the bearer token from
-// PROSPECT_TOKEN (never a flag, so it can't land in shell history).
+// METALLO_TOKEN (never a flag, so it can't land in shell history).
 func newClient(server string) *Client {
-	return NewClient(server, os.Getenv("PROSPECT_TOKEN"), &http.Client{Timeout: requestTimeout + 5*time.Second})
+	return NewClient(server, os.Getenv("METALLO_TOKEN"), &http.Client{Timeout: requestTimeout + 5*time.Second})
 }

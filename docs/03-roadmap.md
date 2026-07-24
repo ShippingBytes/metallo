@@ -1,10 +1,10 @@
-# Prospect — Implementation Roadmap
+# Metallo — Implementation Roadmap
 
 Phases are gated by a **demo**, not a feature list — each one ends with something
 you can show to a design partner. Order attacks the riskiest assumptions first
 (see §10 of the architecture spec).
 
-## Phase 0 — De-risking spike: `prospect scan` (1–2 weeks)
+## Phase 0 — De-risking spike: `metallo scan` (1–2 weeks)
 
 A throwaway-quality CLI that proves the wedge and measures the biggest risk.
 
@@ -18,13 +18,13 @@ A throwaway-quality CLI that proves the wedge and measures the biggest risk.
   "virtual-media-primary" (if <70% of tested BMCs handle it, iPXE gets promoted
   to co-primary and the agent's DHCP duties move up a phase); go/no-go on
   bmclib as the quirks foundation.
-- Demo: `prospect scan 10.10.0.0/24 --creds creds.yaml` → fleet table in minutes.
+- Demo: `metallo scan 10.10.0.0/24 --creds creds.yaml` → fleet table in minutes.
 
 ## Phase 1 — Inventory product (MVP core) (~6 weeks)
 
 The smallest thing a design partner runs in a real buildout.
 
-- `prospectd` server: Postgres schema + migrations, OpenAPI-first REST, host
+- `metallod` server: Postgres schema + migrations, OpenAPI-first REST, host
   model, discovery scans as tracked jobs, re-scan reconciliation by serial/UUID.
 - Agent mode + mTLS bootstrap; scans execute on agents.
 - OIDC login (CLI auth-code+PKCE), two roles (viewer/admin), audit log, OTel.
@@ -74,14 +74,14 @@ The smallest thing a design partner runs in a real buildout.
   use cases) with pre/post-provision hooks on profiles.
 - SSE event stream; server HA (leases); scale test: 1,000 simulated BMCs on one
   Postgres; published compatibility matrix v1.
-- **Exit criteria:** a design partner runs it for two weeks without a Prospect
+- **Exit criteria:** a design partner runs it for two weeks without a Metallo
   engineer on the call.
 
 ## Phase 5 — Ecosystem adapters (~4–6 weeks, parallelizable)
 
 - **Terraform provider** (first — broadest non-K8s audience; hosts/profiles/
   images as resources).
-- **Cluster API infrastructure provider** — thin: CAPI Machine → Prospect
+- **Cluster API infrastructure provider** — thin: CAPI Machine → Metallo
   DesiredState + cloud-init from CAPI bootstrap. This is the "Kube-ready, not
   Kube-required" proof and the direct answer to Metal3/beskar7 comparisons.
 - NetBox sync (export inventory; import rack/location metadata).

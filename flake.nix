@@ -1,11 +1,11 @@
 {
-  # Prospect — reproducible dev environment + hardware-free e2e lab tooling.
+  # Metallo — reproducible dev environment + hardware-free e2e lab tooling.
   #
   #   nix develop            # enter the dev shell
   #   hack/e2e/up.sh 3       # virtual "rack": 3 UEFI VMs + sushy Redfish BMC
   #   hack/e2e/smoke.sh      # verify the lab end-to-end
   #   hack/e2e/down.sh       # tear it all down
-  description = "Prospect dev environment and hardware-free e2e lab";
+  description = "Metallo dev environment and hardware-free e2e lab";
 
   # Pinned to the exact rev the host already has cached (same as the user's
   # `nixpkgs` registry pin) so the first `nix develop` doesn't re-download the
@@ -62,7 +62,7 @@
             pkgs.postgresql_16
 
             # --- lab OIDC IdP for the auth path (hack/dev/dex.sh) ---
-            # dex is an OIDC provider (Apache-2.0); prospectd is a pure relying
+            # dex is an OIDC provider (Apache-2.0); metallod is a pure relying
             # party against it. Two static lab users + a public PKCE client.
             pkgs.dex-oidc
 
@@ -95,15 +95,15 @@
           # UEFI firmware for the lab VMs. hack/e2e reads these; explicit
           # pflash paths beat libvirt firmware auto-discovery on nix.
           env = {
-            PROSPECT_OVMF_CODE = "${pkgs.OVMF.fd}/FV/OVMF_CODE.fd";
-            PROSPECT_OVMF_VARS = "${pkgs.OVMF.fd}/FV/OVMF_VARS.fd";
+            METALLO_OVMF_CODE = "${pkgs.OVMF.fd}/FV/OVMF_CODE.fd";
+            METALLO_OVMF_VARS = "${pkgs.OVMF.fd}/FV/OVMF_VARS.fd";
             # Rootless everything: the lab runs against the per-user libvirt.
             LIBVIRT_DEFAULT_URI = "qemu:///session";
             # Inspection ramdisk kernel + its module tree, consumed by
             # ramdisk/build-iso.sh. The stock nixpkgs kernel ships virtio/AHCI
             # as loadable modules; the builder stages the ones the guest needs.
-            PROSPECT_KERNEL = "${pkgs.linux}/bzImage";
-            PROSPECT_KERNEL_MODULES = "${pkgs.linux.modules}";
+            METALLO_KERNEL = "${pkgs.linux}/bzImage";
+            METALLO_KERNEL_MODULES = "${pkgs.linux.modules}";
           };
         };
       });

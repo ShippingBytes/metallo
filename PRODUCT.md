@@ -17,7 +17,7 @@ daily, not once.
 
 ## Product Purpose
 
-Prospect is a standalone, discovery-first bare-metal provisioning control plane.
+Metallo is a standalone, discovery-first bare-metal provisioning control plane.
 It exists so a small team can drive a large fleet from first Redfish ping to a
 provisioned, cloud-init-seeded OS **without per-host hand-holding**: one discovery
 scan, then the reconciler + action engine inspect, place (CEL rules over facts +

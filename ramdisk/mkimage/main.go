@@ -1,5 +1,5 @@
 // Command mkimage assembles a minimal UEFI-bootable raw disk image for the
-// Prospect provisioning e2e: a GPT disk with a single FAT32 EFI System
+// Metallo provisioning e2e: a GPT disk with a single FAT32 EFI System
 // Partition holding GRUB-EFI (as the removable-media fallback loader
 // /EFI/BOOT/BOOTX64.EFI), the kernel and the seedboot initramfs. OVMF boots the
 // ESP fallback path with no NVRAM boot entry, which is exactly what a

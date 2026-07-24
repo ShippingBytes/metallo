@@ -1,4 +1,4 @@
-// Package auth implements Prospect's Phase 1 security surface
+// Package auth implements Metallo's Phase 1 security surface
 // (docs/02-architecture.md §6): OIDC as the only authentication source (we are
 // a relying party and never store passwords), RBAC enforced in a single
 // middleware chokepoint shared by the JSON API and the htmx UI, and an

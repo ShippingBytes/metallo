@@ -20,7 +20,7 @@ const (
 	phaseFailure = "failure"
 )
 
-// StatusReport is the body POSTed to prospect.report for each provisioning
+// StatusReport is the body POSTed to metallo.report for each provisioning
 // milestone. Field naming mirrors the inspection manifest's conventions; the
 // e2e stub records the sequence and the future server-side action engine
 // implements the receiver (docs/notes/provisioning-contract.md).
@@ -69,7 +69,7 @@ func newReporter(url, token, systemUUID string, logf func(string, ...any)) *repo
 // errStr is set only for failure. Best-effort with a couple of quick retries.
 func (r *reporter) post(phase, step, message, errStr string) {
 	if r.url == "" {
-		r.logf("report: no prospect.report configured; %s/%s not sent (%s)", phase, step, message)
+		r.logf("report: no metallo.report configured; %s/%s not sent (%s)", phase, step, message)
 		return
 	}
 	rep := StatusReport{
@@ -114,7 +114,7 @@ func (r *reporter) postOnce(body []byte) (int, error) {
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if r.token != "" {
-		req.Header.Set("X-Prospect-Token", r.token)
+		req.Header.Set("X-Metallo-Token", r.token)
 	}
 	resp, err := r.client.Do(req)
 	if err != nil {

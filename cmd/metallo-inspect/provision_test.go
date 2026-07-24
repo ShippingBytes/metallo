@@ -125,7 +125,7 @@ func TestReporterSendsTokenAndSequence(t *testing.T) {
 	var got []StatusReport
 	var tokens []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		tokens = append(tokens, r.Header.Get("X-Prospect-Token"))
+		tokens = append(tokens, r.Header.Get("X-Metallo-Token"))
 		var rep StatusReport
 		if err := json.NewDecoder(r.Body).Decode(&rep); err != nil {
 			t.Errorf("bad report body: %v", err)
@@ -156,7 +156,7 @@ func TestReporterSendsTokenAndSequence(t *testing.T) {
 	}
 	for i, tok := range tokens {
 		if tok != "tok123" {
-			t.Errorf("report %d missing X-Prospect-Token, got %q", i, tok)
+			t.Errorf("report %d missing X-Metallo-Token, got %q", i, tok)
 		}
 	}
 }

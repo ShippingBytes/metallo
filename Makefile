@@ -1,9 +1,9 @@
 SHELL := bash
 
-MODULE      := github.com/gianarb/prospect
+MODULE      := github.com/shippingbytes/metallo
 BIN_DIR     := bin
-CMD         := ./cmd/prospectd
-BINARY      := $(BIN_DIR)/prospectd
+CMD         := ./cmd/metallod
+BINARY      := $(BIN_DIR)/metallod
 
 VERSION     := $(shell git describe --tags --dirty --always 2>/dev/null || echo dev)
 COMMIT      := $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
@@ -54,17 +54,17 @@ verify: build test licenses
 e2e:
 	nix develop --command hack/e2e/e2e.sh
 
-# dev is the day-to-day loop: build prospectd + prospectctl, start the
-# throwaway dev deps (Postgres + dex), and run prospectd in the foreground
+# dev is the day-to-day loop: build metallod + metalloctl, start the
+# throwaway dev deps (Postgres + dex), and run metallod in the foreground
 # with the UI/auth/inspection-engine flags set correctly. No virtual lab —
-# use `make demo` when you want BMCs. Ctrl-C stops prospectd, dex, and
+# use `make demo` when you want BMCs. Ctrl-C stops metallod, dex, and
 # Postgres. Re-execs into `nix develop` if run from a plain shell.
 .PHONY: dev
 dev:
 	hack/dev/run.sh
 
 # demo is the out-of-the-box experience: dev deps + the N-node virtual lab
-# (QEMU BMCs) + prospectd with the engine flags that make discovery AND
+# (QEMU BMCs) + metallod with the engine flags that make discovery AND
 # inspection work in one command. Ctrl-C tears it all down. Optional node
 # count: `make demo N=1`. Re-execs into `nix develop` if run from a plain
 # shell.

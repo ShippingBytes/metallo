@@ -12,10 +12,10 @@ import (
 	"time"
 )
 
-// runScans dispatches `prospectctl scans <subcommand>`.
+// runScans dispatches `metalloctl scans <subcommand>`.
 func runScans(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
-		fprintf(stderr, "Usage: prospectctl scans <list|get|start> [args]\n")
+		fprintf(stderr, "Usage: metalloctl scans <list|get|start> [args]\n")
 		return newUsageError("scans: subcommand required (list|get|start)")
 	}
 	switch args[0] {
@@ -33,10 +33,10 @@ func runScans(args []string, stdout, stderr io.Writer) error {
 func runScansList(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("scans list", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	server := fs.String("server", envOr("PROSPECT_SERVER", defaultServer), "prospectd server URL (env PROSPECT_SERVER)")
+	server := fs.String("server", envOr("METALLO_SERVER", defaultServer), "metallod server URL (env METALLO_SERVER)")
 	asJSON := fs.Bool("json", false, "emit full scan records as JSON")
 	fs.Usage = func() {
-		fprintf(stderr, "Usage: prospectctl scans list [--server URL] [--json]\n\n")
+		fprintf(stderr, "Usage: metalloctl scans list [--server URL] [--json]\n\n")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -88,10 +88,10 @@ func writeScansTable(w io.Writer, scans []Scan) {
 func runScansGet(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("scans get", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	server := fs.String("server", envOr("PROSPECT_SERVER", defaultServer), "prospectd server URL (env PROSPECT_SERVER)")
+	server := fs.String("server", envOr("METALLO_SERVER", defaultServer), "metallod server URL (env METALLO_SERVER)")
 	asJSON := fs.Bool("json", false, "emit the full scan record as JSON")
 	fs.Usage = func() {
-		fprintf(stderr, "Usage: prospectctl scans get <id> [--server URL] [--json]\n\n")
+		fprintf(stderr, "Usage: metalloctl scans get <id> [--server URL] [--json]\n\n")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -135,7 +135,7 @@ func writeScanDetail(w io.Writer, s Scan) {
 }
 
 // parseCreds splits ordered "user:pass" entries into the credential ladder
-// sent to POST /api/v1/scans, matching cmd/prospectd scan's --cred parsing.
+// sent to POST /api/v1/scans, matching cmd/metallod scan's --cred parsing.
 func parseCreds(raw []string) ([]Credential, error) {
 	creds := make([]Credential, 0, len(raw))
 	for _, c := range raw {
@@ -151,7 +151,7 @@ func parseCreds(raw []string) ([]Credential, error) {
 func runScansStart(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("scans start", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	server := fs.String("server", envOr("PROSPECT_SERVER", defaultServer), "prospectd server URL (env PROSPECT_SERVER)")
+	server := fs.String("server", envOr("METALLO_SERVER", defaultServer), "metallod server URL (env METALLO_SERVER)")
 	asJSON := fs.Bool("json", false, "emit scan record(s) as JSON")
 	var targets stringSlice
 	var creds stringSlice
@@ -161,7 +161,7 @@ func runScansStart(args []string, stdout, stderr io.Writer) error {
 	pollInterval := fs.Duration("poll-interval", 2*time.Second, "--wait poll interval")
 	timeout := fs.Duration("timeout", 10*time.Minute, "--wait overall timeout")
 	fs.Usage = func() {
-		fprintf(stderr, "Usage: prospectctl scans start --targets CIDR|host[:port] [--cred user:pass]... [--wait]\n\n")
+		fprintf(stderr, "Usage: metalloctl scans start --targets CIDR|host[:port] [--cred user:pass]... [--wait]\n\n")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {

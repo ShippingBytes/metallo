@@ -2,9 +2,9 @@ package version
 
 // These are set via -ldflags at build time, e.g.:
 //
-//	go build -ldflags "-X github.com/gianarb/prospect/internal/version.Version=v0.1.0 \
-//	  -X github.com/gianarb/prospect/internal/version.Commit=$(git rev-parse HEAD) \
-//	  -X github.com/gianarb/prospect/internal/version.Date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+//	go build -ldflags "-X github.com/shippingbytes/metallo/internal/version.Version=v0.1.0 \
+//	  -X github.com/shippingbytes/metallo/internal/version.Commit=$(git rev-parse HEAD) \
+//	  -X github.com/shippingbytes/metallo/internal/version.Date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 //
 // The Makefile's "build" target wires these from git describe/rev-parse.
 var (

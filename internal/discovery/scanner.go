@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gianarb/prospect/internal/bmc"
+	"github.com/shippingbytes/metallo/internal/bmc"
 )
 
 // DefaultPorts are tried for a target that does not pin a port.

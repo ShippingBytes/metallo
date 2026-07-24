@@ -19,7 +19,7 @@ import (
 //   - the ISO is fetched by the BMC/emulator (sushy downloads it into its
 //     storage pool on InsertVirtualMedia);
 //   - the seed tar is fetched from inside the guest by the ramdisk agent
-//     (prospect.seed on the kernel cmdline). For provision actions the
+//     (metallo.seed on the kernel cmdline). For provision actions the
 //     secret IS the per-action boot token, so possession of the token is
 //     what authorizes the fetch — the ramdisk agent sends the token only on
 //     POSTs (contract), so a header check is not available for these GETs.

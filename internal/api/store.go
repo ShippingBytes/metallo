@@ -6,7 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/gianarb/prospect/internal/store"
+	"github.com/shippingbytes/metallo/internal/store"
 )
 
 // Store is the subset of *store.Store the API needs. Handlers depend on
@@ -82,7 +82,7 @@ type Credential struct {
 }
 
 // ScanRunner executes a discovery scan. internal/discovery provides the
-// real implementation and is wired in by cmd/prospectd; api never imports
+// real implementation and is wired in by cmd/metallod; api never imports
 // internal/discovery directly, keeping the dependency arrow one-directional.
 // Run is expected to be long-running; handlers invoke it in a goroutine.
 type ScanRunner interface {

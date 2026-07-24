@@ -8,9 +8,9 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	"github.com/gianarb/prospect/internal/auth"
-	"github.com/gianarb/prospect/internal/inventory"
-	"github.com/gianarb/prospect/internal/store"
+	"github.com/shippingbytes/metallo/internal/auth"
+	"github.com/shippingbytes/metallo/internal/inventory"
+	"github.com/shippingbytes/metallo/internal/store"
 )
 
 // inspectionAcceptedResponse is the body of a successful

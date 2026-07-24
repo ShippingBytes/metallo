@@ -132,7 +132,7 @@ func loadModules(logf func(string, ...any)) {
 // This exercises a real DHCPv4 DISCOVER/REQUEST (insomniacslk/dhcp, the
 // library docs/04 §3 blesses for the DHCP path); QEMU user-mode/slirp answers
 // from 10.0.2.2 and hands out 10.0.2.15/24, which is exactly the network the
-// inspection contract's baked-in prospect.server=http://10.0.2.2:PORT targets.
+// inspection contract's baked-in metallo.server=http://10.0.2.2:PORT targets.
 func bringUpNetwork(ctx context.Context, logf func(string, ...any)) (string, error) {
 	// Loopback up first (harmless, and some tooling expects it).
 	if lo, err := netlink.LinkByName("lo"); err == nil {

@@ -6,8 +6,8 @@ import (
 )
 
 func TestScalarValue(t *testing.T) {
-	md := []byte("instance-id: iid-1\nlocal-hostname: prospect-e2e-host\n")
-	if got := scalarValue(md, "local-hostname"); got != "prospect-e2e-host" {
+	md := []byte("instance-id: iid-1\nlocal-hostname: metallo-e2e-host\n")
+	if got := scalarValue(md, "local-hostname"); got != "metallo-e2e-host" {
 		t.Errorf("local-hostname = %q", got)
 	}
 	ud := []byte("#cloud-config\nhostname: \"quoted-host\"\nruncmd:\n  - curl x\n")

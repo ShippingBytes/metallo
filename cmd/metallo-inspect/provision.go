@@ -19,7 +19,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Provision mode: the same ramdisk binary, booted with prospect.mode=provision,
+// Provision mode: the same ramdisk binary, booted with metallo.mode=provision,
 // writes a zstd-compressed raw OS image to the target disk, verifies its
 // SHA-256, appends a NoCloud CIDATA seed partition, reports progress, and
 // reboots into the freshly imaged disk. The full contract, including the
@@ -33,12 +33,12 @@ const seedPartitionSizeMiB = 16
 // provisionConfig is everything provision mode reads from the kernel cmdline
 // (docs/notes/provisioning-contract.md).
 type provisionConfig struct {
-	server      string // prospect.server (base for relative URLs)
-	token       string // prospect.token
-	imageURL    string // prospect.image (absolute or path)
-	imageSHA256 string // prospect.image_sha256 (hex of UNcompressed image)
-	seedURL     string // prospect.seed (optional; absolute or path)
-	reportURL   string // prospect.report (absolute or path)
+	server      string // metallo.server (base for relative URLs)
+	token       string // metallo.token
+	imageURL    string // metallo.image (absolute or path)
+	imageSHA256 string // metallo.image_sha256 (hex of UNcompressed image)
+	seedURL     string // metallo.seed (optional; absolute or path)
+	reportURL   string // metallo.report (absolute or path)
 	rebootDelay time.Duration
 }
 
@@ -46,13 +46,13 @@ func loadProvisionConfig(server, token string) provisionConfig {
 	cfg := provisionConfig{
 		server:      server,
 		token:       token,
-		imageURL:    resolveURL(cmdlineValue("prospect.image"), server),
-		imageSHA256: strings.ToLower(cmdlineValue("prospect.image_sha256")),
-		seedURL:     resolveURL(cmdlineValue("prospect.seed"), server),
-		reportURL:   resolveURL(cmdlineValue("prospect.report"), server),
+		imageURL:    resolveURL(cmdlineValue("metallo.image"), server),
+		imageSHA256: strings.ToLower(cmdlineValue("metallo.image_sha256")),
+		seedURL:     resolveURL(cmdlineValue("metallo.seed"), server),
+		reportURL:   resolveURL(cmdlineValue("metallo.report"), server),
 		rebootDelay: 3 * time.Second,
 	}
-	if v := cmdlineValue("prospect.reboot_delay"); v != "" {
+	if v := cmdlineValue("metallo.reboot_delay"); v != "" {
 		if secs, err := strconv.Atoi(v); err == nil && secs >= 0 {
 			cfg.rebootDelay = time.Duration(secs) * time.Second
 		}
@@ -90,11 +90,11 @@ func runProvision(cfg provisionConfig, isInit bool, logf func(string, ...any)) {
 	}
 
 	if cfg.imageURL == "" {
-		fail("select-disk", "no image configured", fmt.Errorf("prospect.image missing from kernel cmdline"))
+		fail("select-disk", "no image configured", fmt.Errorf("metallo.image missing from kernel cmdline"))
 		return
 	}
 	if len(cfg.imageSHA256) != 64 {
-		fail("select-disk", "bad image digest", fmt.Errorf("prospect.image_sha256 %q is not a hex sha256", cfg.imageSHA256))
+		fail("select-disk", "bad image digest", fmt.Errorf("metallo.image_sha256 %q is not a hex sha256", cfg.imageSHA256))
 		return
 	}
 
@@ -147,7 +147,7 @@ func runProvision(cfg provisionConfig, isInit bool, logf func(string, ...any)) {
 		rereadPartitionTable(target.Path, logf)
 		rep.post(phaseStep, "seed-cidata", fmt.Sprintf("CIDATA partition appended (%d file(s))", len(files)), "")
 	} else {
-		logf("provision: no prospect.seed configured; skipping CIDATA partition")
+		logf("provision: no metallo.seed configured; skipping CIDATA partition")
 	}
 
 	// --- 6. success -> reboot into the imaged disk ---------------------------
